@@ -53,6 +53,7 @@ Stream mod actions to a Discord channel in real time. Color-coded embeds:
 - 🔴 Red — destructive (bans, removals, spam)
 - 🟢 Green — constructive (approvals, unbans)
 - 🔵 Blue — neutral (locks, sticky, flair)
+<img width="408" height="204" alt="image" src="https://github.com/user-attachments/assets/4f83e338-4560-46ff-9ce3-8347fa1ee8a1" />
 
 Filter which actions notify: default is bans + removals, or set `all` for everything.
 
