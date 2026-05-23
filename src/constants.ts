@@ -3,6 +3,7 @@ export const JOBS = {
   YEAR_END_ROLLUP: 'year-end-mod-stats-rollup',
 } as const;
 
+// Runs every 6 hours (00:00, 06:00, 12:00, 18:00 UTC) — adjust via timezone setting
 export const CRON = {
   DAILY: '0 */6 * * *',
   YEAR_END: '55 23 31 12 *',
