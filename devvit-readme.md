@@ -1,6 +1,6 @@
 # Mod Stats — Moderation Analytics for Reddit Communities
 
-A Devvit [(Reddit's Developer Platform)](https://developers.reddit.com/) app that tracks your subreddit's mod actions and surfaces them as interactive dashboards, GitHub-style heatmaps, Discord & Slack webhooks, weekly digests, and auto-updating wiki pages. Zero AI — pure data, beautifully surfaced.
+A Devvit [(Reddit's Developer Platform)](https://developers.reddit.com/) app that tracks your subreddit's mod actions and surfaces them as interactive dashboards, GitHub-style heatmaps, Discord & Slack webhooks, weekly digests, and auto-updating wiki pages. Pure data, beautifully surfaced.
 
 App Link: *(pending App Directory listing)*
 
@@ -97,7 +97,7 @@ mod-stats watches your subreddit's moderation log and tracks **22 mod action typ
 
 ## Why Zero AI?
 
-mod-stats uses **no language models, no prompts, no generation**. Everything you see — dashboards, heatmaps, digests, webhook embeds — is pure data + math + templates. This means:
+mod-stats uses **no language models, no prompts, no generation**. Everything you see: dashboards, heatmaps, digests, webhook embeds is pure data + math + templates. This means:
 
 - 🔒 **Private** — your mod log data never leaves Redis, never touches an LLM
 - ⚡ **Fast** — pre-aggregated sorted sets make every read O(log N)
