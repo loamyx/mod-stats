@@ -42,20 +42,41 @@ export const appSettings: SettingsFormField[] = [
     multiSelect: false,
   },
 
-  // ── Discord Webhook ──
+  // ── Webhook Settings (pattern matched from Modmail-To-Discord-Slack) ──
   {
     type: 'string',
-    name: 'discordWebhookUrl',
-    label: 'Discord Webhook URL (optional)',
+    name: 'webhook',
+    label: 'Webhook URL (Discord or Slack)',
     helpText:
-      'Paste a Discord webhook URL to stream mod actions to a channel in real time. Leave blank to disable.',
+      'Paste a Discord or Slack webhook URL to stream mod actions to a channel in real time. Leave blank to disable.',
+  },
+  {
+    type: 'boolean',
+    name: 'webhookEnabled',
+    label:
+      'Whether to send mod actions to the webhook payload (Enabled by default, if disabled mod actions will not be sent to the webhook payload.)',
+    defaultValue: true,
   },
   {
     type: 'string',
-    name: 'discordNotifyActions',
-    label: 'Mod actions to notify on Discord',
+    name: 'webhookNotifyActions',
+    label: 'Mod actions to notify on webhook',
     defaultValue: 'banuser,unbanuser,removelink,removecomment',
     helpText:
       'Comma-separated action types (e.g. banuser,removelink,spamlink). Use "all" to notify for every action.',
+  },
+  {
+    type: 'string',
+    name: 'webhookIgnoreUsers',
+    label: 'Ignore list (comma-separated usernames, don't include u/)',
+    helpText:
+      'Add Reddit usernames (case-insensitive) separated by commas to skip them from webhook payloads (example: username1, username2, username3). This is totally optional.',
+  },
+  {
+    type: 'string',
+    name: 'webhookRolePing',
+    label: 'Discord Role ID to Ping',
+    helpText:
+      'Enter a Discord Role ID to ping when a mod action occurs. Leave blank to disable. This is totally optional.',
   },
 ];
