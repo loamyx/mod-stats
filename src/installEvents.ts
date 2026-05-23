@@ -6,7 +6,7 @@ export async function handleInstall(
   context: TriggerContext
 ): Promise<void> {
   await scheduleJobs(context);
-  console.log('[mod-stats] App installed — scheduled wiki update job (every 6 hours).');
+  console.log('[mod-stats] App installed — scheduled wiki update + weekly digest jobs.');
 }
 
 export async function handleUpgrade(
@@ -14,24 +14,27 @@ export async function handleUpgrade(
   context: TriggerContext
 ): Promise<void> {
   await scheduleJobs(context);
-  console.log('[mod-stats] App upgraded — rescheduled wiki update job.');
+  console.log('[mod-stats] App upgraded — rescheduled all jobs.');
 }
 
 async function scheduleJobs(context: TriggerContext): Promise<void> {
-  // Cancel existing wiki jobs to avoid duplicates
-  try {
-    const jobs = await context.scheduler.listJobs();
-    for (const job of jobs) {
-      if (job.name === JOBS.DAILY_WIKI_UPDATE) {
-        await context.scheduler.cancelJob(job.id);
-      }
-    }
-  } catch {
-    // listJobs may not be available in all versions, continue
+  const { scheduler } = context;
+
+  // Check for existing jobs to avoid duplicates
+  const existingJobs = await scheduler.listJobs();
+  const existingNames = new Set(existingJobs.map((j: any) => j.name));
+
+  if (!existingNames.has(JOBS.DAILY_WIKI_UPDATE)) {
+    await scheduler.runJob({
+      name: JOBS.DAILY_WIKI_UPDATE,
+      cron: CRON.DAILY,
+    });
   }
 
-  await context.scheduler.runJob({
-    name: JOBS.DAILY_WIKI_UPDATE,
-    cron: CRON.DAILY,
-  });
+  if (!existingNames.has(JOBS.WEEKLY_DIGEST)) {
+    await scheduler.runJob({
+      name: JOBS.WEEKLY_DIGEST,
+      cron: CRON.WEEKLY,
+    });
+  }
 }
