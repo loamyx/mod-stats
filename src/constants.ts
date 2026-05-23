@@ -1,11 +1,14 @@
 export const JOBS = {
   DAILY_WIKI_UPDATE: 'daily-mod-stats-wiki',
+  WEEKLY_DIGEST: 'weekly-mod-stats-digest',
   YEAR_END_ROLLUP: 'year-end-mod-stats-rollup',
 } as const;
 
-// Runs every 6 hours (00:00, 06:00, 12:00, 18:00 UTC) — adjust via timezone setting
+// Runs every 6 hours (00:00, 06:00, 12:00, 18:00 UTC)
+// Weekly digest: every Monday at 10:00 UTC
 export const CRON = {
   DAILY: '0 */6 * * *',
+  WEEKLY: '0 10 * * 1',
   YEAR_END: '55 23 31 12 *',
 } as const;
 
