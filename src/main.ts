@@ -87,3 +87,4 @@ Devvit.addMenuItem({
     context.ui.navigateTo(`https://www.reddit.com/r/${subreddit.name}/wiki/${dashboardPage}`);
   },
 });
+export default Devvit;
