@@ -1,12 +1,15 @@
 # Mod Stats — Moderation Analytics for Reddit Communities
 
-A Devvit [(Reddit's Developer Platform)](https://developers.reddit.com/) app that tracks your subreddit's mod actions and surfaces them as interactive dashboards, GitHub-style heatmaps, Discord & Slack webhooks, weekly digests, and auto-updating wiki pages. Pure data, beautifully surfaced.
+A Devvit [(Reddit's Developer Platform)](https://developers.reddit.com/) app
+that watches your subreddit's mod log and publishes monthly dashboards,
+activity heatmaps, weekly digests, and optional Discord/Slack webhooks — all
+as native Reddit content with no external accounts or infrastructure.
 
-App Link: https://developers.reddit.com/apps/mod-stats 
+**App Link:** https://developers.reddit.com/apps/mod-stats
 
 ## Screenshots
 
-| Interactive Dashboard | Activity Heatmap |
+| Monthly Dashboard | Activity Heatmap |
 |---|---|
 | <img src="https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Dashboard.png" alt="Dashboard" width="400"> | <img src="https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Heatmap.png" alt="Heatmap" width="400"> |
 
@@ -14,54 +17,78 @@ App Link: https://developers.reddit.com/apps/mod-stats
 |---|---|
 | <img src="https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Discord.png" alt="Discord webhook" width="400"> | <img src="https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Digest.png" alt="Modmail digest" width="400"> |
 
-## Setup Instructions
+## What you get
 
-### 1. Install the App
+- **A monthly insights dashboard** as a wiki page — ranked tables for top
+  moderators, action breakdown, daily activity, and most-actioned users, each
+  paired with an inline bar graph. Includes a Community Health Score comparing
+  constructive actions to destructive ones.
+- **A 3-month activity heatmap** as three stacked monthly calendar grids with
+  5-level emoji intensity. Spot quiet weekends, unusual spikes, and uneven
+  coverage at a glance.
+- **A weekly modmail digest** delivered every Monday — top mods, busiest day,
+  action breakdown. Triggerable on demand from the subreddit menu.
+- **Optional Discord and Slack webhooks** — mod actions stream to your team
+  chat in real time as rich embeds (Discord) or plain text (Slack), with
+  per-community URL, action filters, ignore list, and role pings.
+- **90 days of backfilled history on install** — reports are useful from day
+  one, not after a month of accumulated logs.
+- **22 tracked mod action types**, deduplicated by Reddit's action ID and
+  bucketed in your subreddit's timezone.
 
-Install mod-stats on your subreddit via the [Devvit App Directory](https://developers.reddit.com/apps/mod-stats) or by running `devvit upload` from the repository.
+All reports publish to subreddit wiki pages or modmail, which means **you
+choose who sees them** — mod-only, approved users, or fully public.
 
-### 2. Configure Wiki & Timezone
+## Setup
 
-Visit your app settings at `https://developers.reddit.com/r/your-subreddit-name/apps/mod-stats/` and set:
+### 1. Install
 
-- **Wiki Page Name** — where stats are published (default: `mod-stats`)
-- **Timezone** — for date-based calculations (default: Eastern US)
+Install mod-stats on your subreddit via the
+[Devvit App Directory](https://developers.reddit.com/apps/mod-stats).
 
-Hit **Save Changes**.
+### 2. Configure
 
-### 3. *(Optional)* Set Up Discord or Slack Webhooks
+In your subreddit's app settings, set:
+
+- **Wiki Page Name** — base path for published reports (default: `mod-stats`)
+- **Timezone** — IANA timezone for date bucketing (default: `America/New_York`)
+
+Hit **Save Changes**. The app immediately schedules a one-shot backfill that
+imports the last 90 days of mod actions in the background.
+
+### 3. *(Optional)* Set up Discord or Slack webhooks
 
 In the same settings panel:
 
-- **Webhook URL (Discord or Slack)** — paste your webhook URL
-- **Webhook Enabled** — toggle on/off per community
-- **Notify Actions** — pick which mod actions to stream (default: bans + removals)
+- **Webhook URL** — paste your Discord or Slack webhook
+- **Webhook Enabled** — toggle on/off
+- **Notify Actions** — pick which actions to stream (default: bans + removals)
+- **Ignore List** — comma-separated usernames to skip
+- **Discord Role ID to Ping** — optional `@mention`
 
-#### Getting a Discord Webhook URL
+**Discord webhook:** server settings → channel → **Edit Channel** →
+**Integrations** → **Webhooks** → **Create Webhook** → copy the URL.
 
-1. Open your Discord server → right-click the target channel → **Edit Channel**
-2. Go to **Integrations** → **Webhooks** → **Create Webhook**
-3. Give it a name, choose the channel, click **Save**
-4. Copy the Webhook URL (looks like `https://discord.com/api/webhooks/...` (provided by Discord))
+**Slack webhook:** follow [Slack's incoming-webhook guide](https://api.slack.com/messaging/webhooks).
 
-#### Getting a Slack Webhook URL
+### 4. View your stats
 
-You'll need a Slack Incoming Webhook. Follow [Slack's guide](https://api.slack.com/messaging/webhooks) to create one. URLs look like `https://hooks.slack.com/services/...` (provided by Slack).
+The main wiki page lives at:
+`https://www.reddit.com/r/your-subreddit-name/wiki/mod-stats`
 
-### 4. View Your Stats
+The dashboard and heatmap live at:
+`/wiki/mod-stats-dashboard` and `/wiki/mod-stats-heatmap`
 
-Once mod actions start flowing, visit your stats at `https://www.reddit.com/r/your-subreddit-name/wiki/mod-stats`. You can also use the **subreddit menu items**:
+You can also trigger anything on demand from the **subreddit menu**:
 
-- 📊 **Update Stats Wiki Now** — instant manual refresh
-- 📈 **Open Dashboard** — interactive Chart.js charts
-- 🔥 **View Activity Heatmap** — 90-day contribution grid
-- 📬 **Send Weekly Digest Now** — manual modmail digest
+- 📊 **Update Stats Wiki Now** — refresh the monthly stats page
+- 📈 **Open Dashboard** — regenerate and open the dashboard
+- 🔥 **Open Activity Heatmap** — regenerate and open the heatmap
+- 📬 **Send Weekly Digest Now** — send the digest to modmail immediately
 
-## Details
+## Tracked actions
 
-mod-stats watches your subreddit's moderation log and tracks **22 mod action types**:
-
-| Category | Actions Tracked |
+| Category | Actions |
 |---|---|
 | **Posts & Comments** | Removals, approvals, spam removals |
 | **Users** | Bans, unbans, mutes, unmutes |
@@ -70,63 +97,46 @@ mod-stats watches your subreddit's moderation log and tracks **22 mod action typ
 | **Wiki** | Wiki bans, wiki contributor changes |
 | **Flair** | Flair edits |
 
-### Automated Deliverables
+## Automated schedule
 
-| Feature | Schedule | What You Get |
+| Feature | Schedule | Output |
 |---|---|---|
-| **Wiki Page** | Every 6 hours (auto) or manual | Monthly tables: top mods, action breakdown, most actioned users, daily activity |
-| **Weekly Digest** | Every Monday 10:00 UTC (auto) or manual | Modmail with top 5 mods, action breakdown, busiest day |
-| **Discord/Slack Webhook** | Real-time (every mod action) | Color-coded embed or plain text in your team chat |
-| **Dashboard** | On-demand (menu item) | Interactive bar/doughnut/line charts + Community Health Score™ |
-| **Heatmap** | On-demand (menu item) | 90-day GitHub-style contribution grid |
+| Monthly stats wiki page | Daily (auto) or manual | Top mods, action breakdown, most-actioned users, daily activity |
+| Weekly digest | Mondays 10:00 UTC (auto) or manual | Modmail PM with top 5 mods, busiest day, action breakdown |
+| Discord/Slack webhook | Real-time (per action) | Color-coded embed (Discord) or plain text (Slack) |
+| Dashboard | Manual (menu item) | Markdown wiki page with KPI summary and ranked tables |
+| Heatmap | Manual (menu item) | Markdown wiki page with three monthly grids |
 
-### Settings Reference
+## Settings reference
 
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| **Wiki Page Name** | string | `mod-stats` | Wiki page path |
-| **Top N Moderators** | number | `10` | Mods to rank |
-| **Timezone** | select | `America/New_York` | IANA timezone |
-| **Recent Actions Count** | number | `25` | Recent action display |
-| **Webhook URL (Discord or Slack)** | string | *(blank)* | Webhook endpoint |
-| **Webhook Enabled** | boolean | `true` | On/off toggle |
-| **Notify Actions** | string | `banuser,unbanuser,...` | Comma-separated or `all` |
-| **Ignore List** | string | *(blank)* | Usernames to skip |
-| **Discord Role ID to Ping** | string | *(blank)* | Optional role @mention |
+| Wiki Page Name | string | `mod-stats` | Base wiki path for all reports |
+| Top N Moderators | number | `10` | How many mods to rank |
+| Timezone | select | `America/New_York` | IANA timezone for date bucketing |
+| Recent Actions Count | number | `25` | Recent action display limit |
+| Webhook URL | string | *(blank)* | Discord or Slack webhook endpoint |
+| Webhook Enabled | boolean | `true` | Master on/off |
+| Notify Actions | string | `banuser,unbanuser,...` | Comma-separated, or `all` |
+| Ignore List | string | *(blank)* | Usernames to skip in webhook notifications |
+| Discord Role ID to Ping | string | *(blank)* | Optional role mention |
 
-## Why Zero AI?
+## What you don't need
 
-mod-stats uses **no language models, no prompts, no generation**. Everything you see: dashboards, heatmaps, digests, webhook embeds is pure data + math + templates. This means:
+- ❌ No external accounts (no Auth0, no analytics dashboards, no third-party services)
+- ❌ No API keys
+- ❌ No language models or AI generation — outputs are deterministic, pre-aggregated, and private
+- ❌ No infrastructure to host — everything runs inside Reddit's Devvit platform
 
-- 🔒 **Private** — your mod log data never leaves Redis, never touches an LLM
-- ⚡ **Fast** — pre-aggregated sorted sets make every read O(log N)
-- 🪨 **Predictable** — the same input always produces the same output
-- 🔑 **No API keys needed** — just install and go
+Data stays in Reddit's Devvit Redis, scoped to your subreddit. The only
+outbound traffic is to webhook URLs you explicitly configure. See
+[PRIVACY.md](./PRIVACY.md) for details.
 
-## Changelog
+## Contributing
 
-**Latest Version:**
-
-- 🔥 GitHub-style activity heatmap (90-day emoji grid with intensity levels)
-- 📈 Dashboard with Community Health Score™
-- 📬 Weekly modmail digest (auto every Monday + manual trigger)
-- 🔔 Discord & Slack webhooks with per-community control
-- 🕐 Timezone-aware date bucketing across all surfaces
-- #️⃣ 4 subreddit menu items for on-demand access
-- 🐛 Fixed ModAction handler event shape bug (data now reaches Redis)
-- 🐛 Fixed wiki markdown newline rendering
-
-**Previous Versions:**
-
-- Deduplication by Reddit action ID (prevents double-counting)
-- Redis sorted-set data model for instant reads
-- Auto-scheduled wiki page updates
-- 22 tracked mod action types
-
-## Contributions
-
-Feel free to contribute and improve this project. Pull requests and issues are always welcome at [github.com/loamyx/mod-stats](https://github.com/loamyx/mod-stats).
+Pull requests and issues welcome at
+[github.com/loamyx/mod-stats](https://github.com/loamyx/mod-stats).
 
 ## License
 
-This source code is licensed under the [BSD-3-Clause License](https://github.com/loamyx/mod-stats/blob/main/LICENSE).
+[MIT License](./LICENSE).
