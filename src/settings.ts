@@ -68,7 +68,7 @@ export const appSettings: SettingsFormField[] = [
   {
     type: 'string',
     name: 'webhookIgnoreUsers',
-    label: 'Ignore list (comma-separated usernames, don't include u/)',
+    label: 'Ignore list (comma-separated usernames, don\'t include u/)',
     helpText:
       'Add Reddit usernames (case-insensitive) separated by commas to skip them from webhook payloads (example: username1, username2, username3). This is totally optional.',
   },
