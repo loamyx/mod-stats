@@ -1,28 +1,69 @@
-import { backfillModLog } from './backfill.js';
 import { TriggerContext } from '@devvit/public-api';
 import { JOBS, CRON } from './constants.js';
+import { backfillModLog } from './backfill.js';
+
+const BACKFILL_JOB = 'mod-stats-backfill-oneshot';
 
 export async function handleInstall(
-  _event: unknown,
+  event: any,
   context: TriggerContext
 ): Promise<void> {
   await scheduleJobs(context);
   console.log('[mod-stats] App installed — scheduled wiki update + weekly digest jobs.');
-  // Backfill historical mod actions so the wiki is useful from day one
-  const imported = await backfillModLog(context);
-  console.log(`[mod-stats] Backfill imported ${imported} historical actions.`);
+
+  // Schedule backfill as a one-shot job ~30s out, so it runs after install
+  // completes and has a fully-wired context. Pass the subreddit name from
+  // the event payload since getCurrentSubreddit() is unreliable here.
+  const subredditName = event?.subreddit?.name;
+  if (subredditName) {
+    try {
+      await context.scheduler.runJob({
+        name: BACKFILL_JOB,
+        runAt: new Date(Date.now() + 30_000),
+        data: { subredditName },
+      });
+      console.log(`[mod-stats] Scheduled backfill job for r/${subredditName}.`);
+    } catch (e) {
+      console.error('[mod-stats] Could not schedule backfill job:', e);
+    }
+  } else {
+    console.log('[mod-stats] No subreddit on install event — skipping backfill schedule.');
+  }
 }
 
 export async function handleUpgrade(
-  _event: unknown,
+  event: any,
   context: TriggerContext
 ): Promise<void> {
   await scheduleJobs(context);
   console.log('[mod-stats] App upgraded — rescheduled all jobs.');
-  // Re-run backfill on upgrade in case new action types were added
-  const imported = await backfillModLog(context);
+
+  const subredditName = event?.subreddit?.name;
+  if (subredditName) {
+    try {
+      await context.scheduler.runJob({
+        name: BACKFILL_JOB,
+        runAt: new Date(Date.now() + 30_000),
+        data: { subredditName },
+      });
+      console.log(`[mod-stats] Scheduled backfill job for r/${subredditName}.`);
+    } catch (e) {
+      console.error('[mod-stats] Could not schedule backfill job:', e);
+    }
+  }
+}
+
+// Exported so main.ts can register it as a scheduler job
+export async function runBackfillJob(
+  event: { data?: { subredditName?: string } },
+  context: TriggerContext
+): Promise<void> {
+  const subredditName = event?.data?.subredditName;
+  const imported = await backfillModLog(context, 90, subredditName);
   console.log(`[mod-stats] Backfill imported ${imported} historical actions.`);
 }
+
+export { BACKFILL_JOB };
 
 async function scheduleJobs(context: TriggerContext): Promise<void> {
   const { scheduler } = context;
