@@ -37,9 +37,7 @@ export async function handleModAction(
   if (!actionType) return;
   if (!TRACKED_ACTIONS.includes(actionType as any)) return;
 
-  const actionId: string = event.id ?? '';
-  if (!actionId) return;
-
+const actionId: string = event.id ?? `${event.action}-${event.moderator?.name}-${Date.now()}`;  
   const { redis } = context;
 
   const dedupKey = keyDedup(actionId);
