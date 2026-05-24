@@ -1,5 +1,5 @@
 import { TriggerContext } from '@devvit/public-api';
-import { TRACKED_ACTIONS } from './constants.js';
+import { TRACKED_ACTIONS, REDIS_PREFIX } from './constants.js';
 import {
   keyLeaderboard,
   keyActionCounts,
@@ -52,6 +52,13 @@ export async function backfillModLog(
   }
   const subreddit = { name: resolvedName };
 
+  const backfillKey = `${REDIS_PREFIX}:backfill_done:${subreddit.name}`;
+  const alreadyDone = await redis.get(backfillKey);
+  if (alreadyDone) {
+    console.log(`[mod-stats] Backfill already done for r/${subreddit.name} — skipping.`);
+    return 0;
+  }
+
   console.log(`[mod-stats] Starting backfill for r/${subreddit.name}...`);
   const cutoff = new Date(Date.now() - maxAgeDays * 86400000);
   let count = 0;
@@ -85,9 +92,8 @@ export async function backfillModLog(
     // Write action counts
     await redis.zIncrBy(keyActionCounts(year, month), actionType, 1);
 
-    // Daily bucket (just YYYY-MM-DD)
-    const dailyMember = `${year}-${String(month).padStart(2, '0')}-${day}`;
-    await redis.zIncrBy(keyDailyCounts(year, month), dailyMember, 1);
+    // Daily bucket (member is just the day-of-month — year/month are already in the key)
+    await redis.zIncrBy(keyDailyCounts(year, month), day, 1);
 
     // Target user
     const target = entry.target?.author ?? '';
