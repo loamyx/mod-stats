@@ -1,6 +1,5 @@
 import { TriggerContext } from '@devvit/public-api';
 import { JOBS, CRON } from './constants.js';
-import { backfillModLog } from './backfill.js';
 
 export async function handleInstall(
   _event: unknown,
