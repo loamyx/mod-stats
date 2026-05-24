@@ -1,3 +1,4 @@
+import { backfillModLog } from './backfill.js';
 import { TriggerContext } from '@devvit/public-api';
 import { JOBS, CRON } from './constants.js';
 
