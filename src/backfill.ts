@@ -36,6 +36,10 @@ export async function backfillModLog(
 
   // Guard: only run once per subreddit
   const subreddit = await reddit.getCurrentSubreddit();
+  if (!subreddit?.name) {
+    console.log('[mod-stats] Backfill skipped — subreddit context not yet available.');
+    return 0;
+  }
   const backfillKey = `modstats:backfill_done:${subreddit.name}`;
   const alreadyDone = await redis.get(backfillKey);
   if (alreadyDone) {
