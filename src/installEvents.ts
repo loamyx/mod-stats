@@ -9,8 +9,12 @@ export async function handleInstall(
   await scheduleJobs(context);
   console.log('[mod-stats] App installed — scheduled wiki update + weekly digest jobs.');
   // Backfill historical mod actions so the wiki is useful from day one
-  const imported = await backfillModLog(context);
-  console.log(`[mod-stats] Backfill imported ${imported} historical actions.`);
+  try {
+    const imported = await backfillModLog(context);
+    console.log(`[mod-stats] Backfill imported ${imported} historical actions.`);
+  } catch (e) {
+    console.log('[mod-stats] Backfill failed (will retry on next wiki update):', e);
+  }
 }
 
 export async function handleUpgrade(
@@ -20,8 +24,12 @@ export async function handleUpgrade(
   await scheduleJobs(context);
   console.log('[mod-stats] App upgraded — rescheduled all jobs.');
   // Re-run backfill on upgrade in case new action types were added
-  const imported = await backfillModLog(context);
-  console.log(`[mod-stats] Backfill imported ${imported} historical actions.`);
+  try {
+    const imported = await backfillModLog(context);
+    console.log(`[mod-stats] Backfill imported ${imported} historical actions.`);
+  } catch (e) {
+    console.log('[mod-stats] Backfill failed (will retry on next wiki update):', e);
+  }
 }
 
 async function scheduleJobs(context: TriggerContext): Promise<void> {
