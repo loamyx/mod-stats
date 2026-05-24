@@ -8,11 +8,11 @@ App Link: *(pending App Directory listing)*
 
 | Interactive Dashboard | Activity Heatmap |
 |---|---|
-| <img width="484" height="729" alt="image" src="https://github.com/user-attachments/assets/dc709d0f-fc09-4da4-ba32-8f2e83427ff3" /> | <img width="722" height="1416" alt="image" src="https://github.com/user-attachments/assets/07bd00af-d44a-4e64-941a-7aaf568b0664" /> |
+| <img src="https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Dashboard.png" alt="Dashboard" width="400"> | <img src="https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Heatmap.png" alt="Heatmap" width="400"> |
 
 | Discord Webhook | Weekly Modmail Digest |
 |---|---|
-| <img width="804" height="830" alt="image" src="https://github.com/user-attachments/assets/da03a537-80e1-4df6-98b2-55cdb0c97a98" /> | <img width="471" height="582" alt="Screenshot 2026-05-24 at 11 47 21 AM" src="https://github.com/user-attachments/assets/3f08792b-1489-4b2a-90c4-272a2c2ae4ef" /> |
+| <img src="https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Discord.png" alt="Discord webhook" width="400"> | <img src="https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Digest.png" alt="Modmail digest" width="400"> |
 
 ## Setup Instructions
 
