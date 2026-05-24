@@ -36,8 +36,10 @@ export async function generateModStatsWiki(
   context: TriggerContext,
   showToast = false
 ): Promise<void> {
-  const { redis, reddit, settings, ui } = context;
-
+const { redis, reddit, settings } = context;
+  // ui only exists when called from a menu action / form, not from scheduled jobs
+  const ui = (context as any).ui as { showToast: (msg: string) => void } | undefined;
+  
   let subreddit: any;
   try {
     subreddit = await reddit.getCurrentSubreddit();
