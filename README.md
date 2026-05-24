@@ -2,7 +2,7 @@
 
 A Devvit [(Reddit's Developer Platform)](https://developers.reddit.com/) app that tracks your subreddit's mod actions and surfaces them as interactive dashboards, GitHub-style heatmaps, Discord & Slack webhooks, weekly digests, and auto-updating wiki pages. Pure data, beautifully surfaced.
 
-App Link: *(pending App Directory listing)*
+App Link: https://developers.reddit.com/apps/mod-stats 
 
 ## Screenshots
 
