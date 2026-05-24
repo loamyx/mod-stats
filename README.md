@@ -8,14 +8,11 @@ App Link: *(pending App Directory listing)*
 
 | Interactive Dashboard | Activity Heatmap |
 |---|---|
-| <img width="1104" height="652" alt="image" src="https://github.com/user-attachments/assets/b99de515-77fc-4d8a-a956-84c9587b9a08" /> | 
-| <img width="722" height="1416" alt="image" src="https://github.com/user-attachments/assets/07bd00af-d44a-4e64-941a-7aaf568b0664" /> |
+| <img width="1104" height="652" alt="image" src="https://github.com/user-attachments/assets/b99de515-77fc-4d8a-a956-84c9587b9a08" /> | <img width="722" height="1416" alt="image" src="https://github.com/user-attachments/assets/07bd00af-d44a-4e64-941a-7aaf568b0664" /> |
 
 | Discord Webhook | Weekly Modmail Digest |
 |---|---|
-|<img width="804" height="830" alt="image" src="https://github.com/user-attachments/assets/da03a537-80e1-4df6-98b2-55cdb0c97a98" /> |
-|<img width="471" height="582" alt="Screenshot 2026-05-24 at 11 47 21 AM" src="https://github.com/user-attachments/assets/3f08792b-1489-4b2a-90c4-272a2c2ae4ef" /> | 
-
+| <img width="804" height="830" alt="image" src="https://github.com/user-attachments/assets/da03a537-80e1-4df6-98b2-55cdb0c97a98" /> | <img width="471" height="582" alt="Screenshot 2026-05-24 at 11 47 21 AM" src="https://github.com/user-attachments/assets/3f08792b-1489-4b2a-90c4-272a2c2ae4ef" /> |
 
 ## Setup Instructions
 
