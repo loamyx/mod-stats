@@ -8,7 +8,7 @@ import {
   incrementMember,
 } from './redisHelper.js';
 
-const TRACKED = new Set(TRACKED_ACTIONS);
+const TRACKED = new Set<string>(TRACKED_ACTIONS);
 
 async function getLocalParts(context: TriggerContext, date: Date) {
   const tz = ((await context.settings.get('timezone')) as string) ?? 'UTC';
@@ -56,58 +56,50 @@ export async function backfillModLog(
   console.log(`[mod-stats] Starting backfill for r/${subreddit.name}...`);
   const cutoff = new Date(Date.now() - maxAgeDays * 86400000);
   let count = 0;
-  let after: string | null = null;
 
-  // Paginate through mod log
-  for (let page = 0; page < 10; page++) {
-    const params: any = { limit: 100, type: 'all' };
-    if (after) params.after = after;
+  // Listing.all() handles pagination internally
+  const entries = await reddit
+    .getModerationLog({ subredditName: subreddit.name, limit: 1000 })
+    .all();
 
-    const pageData = await reddit.getModerationLog(params).all();
+  if (!entries || entries.length === 0) {
+    await redis.set(backfillKey, '0');
+    console.log(`[mod-stats] Backfill complete: 0 actions found for r/${subreddit.name}`);
+    return 0;
+  }
 
-    if (!pageData || pageData.length === 0) break;
+  for (const entry of entries) {
+    const actionType = (entry.type ?? '').toLowerCase();
+    if (!TRACKED.has(actionType)) continue;
 
-    for (const entry of pageData) {
-      const actionType = (entry.action ?? '').toLowerCase();
-      if (!TRACKED.has(actionType)) continue;
+    const entryDate = entry.createdAt;
+    if (entryDate < cutoff) continue;
 
-      const entryDate = new Date(entry.createdUtc * 1000);
-      if (entryDate < cutoff) {
-        // We've gone past the cutoff — stop processing this page
-        // but continue to next page in case order isn't perfectly chronological
-        continue;
-      }
+    const { year, month, day } = await getLocalParts(context, entryDate);
 
-      const { year, month, day } = await getLocalParts(context, entryDate);
+    const modName = entry.moderatorName ?? 'unknown';
+    if (modName === '[deleted]' || !modName) continue;
 
-      const modName = entry.mod?.name ?? entry.moderator ?? 'unknown';
-      if (modName === '[deleted]' || !modName) continue;
+    // Write leaderboard
+    await incrementMember(redis, keyLeaderboard(year, month), modName);
 
-      // Write leaderboard
-      await incrementMember(redis, keyLeaderboard(year, month), modName);
+    // Write action counts
+    await redis.zIncrBy(keyActionCounts(year, month), actionType, 1);
 
-      // Write action counts
-      await redis.zIncrBy(keyActionCounts(year, month), actionType, 1);
+    // Daily bucket (just YYYY-MM-DD)
+    const dailyMember = `${year}-${String(month).padStart(2, '0')}-${day}`;
+    await redis.zIncrBy(keyDailyCounts(year, month), dailyMember, 1);
 
-      // Daily bucket (just YYYY-MM-DD)
-      const dailyMember = `${year}-${String(month).padStart(2, '0')}-${day}`;
-      await redis.zIncrBy(keyDailyCounts(year, month), dailyMember, 1);
-
-      // Target user
-      const target = entry.target?.name ?? entry.targetAuthor ?? '';
-      if (target && target !== '[deleted]') {
-        await incrementMember(redis, keyTargetCounts(year, month), target);
-      }
-
-      count++;
-      if (count % 100 === 0) {
-        console.log(`[mod-stats] Backfill progress: ${count} actions...`);
-      }
+    // Target user
+    const target = entry.target?.author ?? '';
+    if (target && target !== '[deleted]') {
+      await incrementMember(redis, keyTargetCounts(year, month), target);
     }
 
-    // Set after for pagination
-    if (pageData.length < 100) break;
-    after = pageData[pageData.length - 1].id;
+    count++;
+    if (count % 100 === 0) {
+      console.log(`[mod-stats] Backfill progress: ${count} actions...`);
+    }
   }
 
   // Mark done
