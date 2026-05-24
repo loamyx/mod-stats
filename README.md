@@ -8,7 +8,8 @@ App Link: *(pending App Directory listing)*
 
 | Interactive Dashboard | Activity Heatmap |
 |---|---|
-| <img width="1104" height="652" alt="image" src="https://github.com/user-attachments/assets/b99de515-77fc-4d8a-a956-84c9587b9a08" /> | <img width="722" height="1416" alt="image" src="https://github.com/user-attachments/assets/07bd00af-d44a-4e64-941a-7aaf568b0664" /> |
+| <img width="484" height="729" alt="image" src="https://github.com/user-attachments/assets/dc709d0f-fc09-4da4-ba32-8f2e83427ff3" />
+ | <img width="722" height="1416" alt="image" src="https://github.com/user-attachments/assets/07bd00af-d44a-4e64-941a-7aaf568b0664" /> |
 
 | Discord Webhook | Weekly Modmail Digest |
 |---|---|
