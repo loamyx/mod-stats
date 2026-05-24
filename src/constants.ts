@@ -12,7 +12,7 @@ export const CRON = {
   YEAR_END: '55 23 31 12 *',
 } as const;
 
-export const REDIS_PREFIX = 'modstats';
+export const REDIS_PREFIX = 'modstats_v2';
 
 export const TRACKED_ACTIONS = [
   'removelink',
