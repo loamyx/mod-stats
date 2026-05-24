@@ -8,11 +8,15 @@ App Link: *(pending App Directory listing)*
 
 | Interactive Dashboard | Activity Heatmap |
 |---|---|
-| *Bar chart (top mods), doughnut chart (actions), line chart (daily trends), Community Health Score™* | *90-day GitHub-style contribution grid, 5-level intensity* |
+| <img width="1104" height="652" alt="image" src="https://github.com/user-attachments/assets/b99de515-77fc-4d8a-a956-84c9587b9a08" />
+ |<img width="722" height="1416" alt="image" src="https://github.com/user-attachments/assets/07bd00af-d44a-4e64-941a-7aaf568b0664" />
+ |
 
-| Discord Webhook | Wiki Stats Page |
+| Discord Webhook | Weekly Modmail Digest |
 |---|---|
-| *Color-coded embeds — red=destructive, green=constructive, blue=neutral* | *Monthly tables: top mods, action breakdown, most actioned users, daily activity* |
+|<img width="804" height="830" alt="image" src="https://github.com/user-attachments/assets/da03a537-80e1-4df6-98b2-55cdb0c97a98" /> |
+<img width="471" height="582" alt="Screenshot 2026-05-24 at 11 47 21 AM" src="https://github.com/user-attachments/assets/3f08792b-1489-4b2a-90c4-272a2c2ae4ef" /> | 
+
 
 ## Setup Instructions
 
@@ -56,7 +60,6 @@ Once mod actions start flowing, visit your stats at `https://www.reddit.com/r/yo
 - 📈 **Open Dashboard** — interactive Chart.js charts
 - 🔥 **View Activity Heatmap** — 90-day contribution grid
 - 📬 **Send Weekly Digest Now** — manual modmail digest
-- 🌐 **Open Stats Wiki** — quick navigate
 
 ## Details
 
@@ -108,12 +111,12 @@ mod-stats uses **no language models, no prompts, no generation**. Everything you
 
 **Latest Version:**
 
-- 🔥 GitHub-style activity heatmap (90-day grid with intensity levels)
-- 📈 Interactive Chart.js dashboard with Community Health Score™
+- 🔥 GitHub-style activity heatmap (90-day emoji grid with intensity levels)
+- 📈 Dashboard with Community Health Score™
 - 📬 Weekly modmail digest (auto every Monday + manual trigger)
 - 🔔 Discord & Slack webhooks with per-community control
 - 🕐 Timezone-aware date bucketing across all surfaces
-- #️⃣ 5 subreddit menu items for on-demand access
+- #️⃣ 4 subreddit menu items for on-demand access
 - 🐛 Fixed ModAction handler event shape bug (data now reaches Redis)
 - 🐛 Fixed wiki markdown newline rendering
 
