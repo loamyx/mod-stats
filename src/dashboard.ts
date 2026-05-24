@@ -8,7 +8,15 @@ import {
   getTopMembers,
 } from './redisHelper.js';
 
-export async function generateDashboardHTML(
+const BAR_WIDTH = 20;
+
+function bar(value: number, max: number, width: number = BAR_WIDTH): string {
+  if (max <= 0) return '░'.repeat(width);
+  const filled = Math.round((value / max) * width);
+  return '█'.repeat(filled) + '░'.repeat(width - filled);
+}
+
+export async function generateDashboardMarkdown(
   context: TriggerContext
 ): Promise<string> {
   const { redis, settings } = context;
@@ -35,182 +43,94 @@ export async function generateDashboardHTML(
   const avgPerDay = activeDays > 0 ? Math.round(totalActions / activeDays) : 0;
   const sortedDaily = [...dailyData].sort((a, b) => a.member.localeCompare(b.member));
 
-  // Health score: approvals ÷ (approvals + removals), unbans ÷ total bans, etc
-  const getCount = (key: string) => topActions.find((a: ZMember) => a.member === key)?.score ?? 0;
+  const getCount = (key: string) =>
+    topActions.find((a: ZMember) => a.member === key)?.score ?? 0;
   const approvals = getCount('approvelink') + getCount('approvecomment');
-  const removals = getCount('removelink') + getCount('removecomment') + getCount('spamlink') + getCount('spamcomment');
+  const removals =
+    getCount('removelink') +
+    getCount('removecomment') +
+    getCount('spamlink') +
+    getCount('spamcomment');
   const constructive = approvals + getCount('unbanuser') + getCount('unmuteuser');
   const destructive = removals + getCount('banuser') + getCount('muteuser');
-  const healthPct = totalActions > 0 ? Math.round((constructive / Math.max(constructive + destructive, 1)) * 100) : 50;
+  const healthPct =
+    totalActions > 0
+      ? Math.round((constructive / Math.max(constructive + destructive, 1)) * 100)
+      : 50;
+  const healthEmoji = healthPct >= 60 ? '🟢' : healthPct >= 35 ? '🟡' : '🔴';
 
-  // Chart data
-  const modLabels = JSON.stringify(topMods.map((m: ZMember) => m.member));
-  const modScores = JSON.stringify(topMods.map((m: ZMember) => m.score));
+  const lines: string[] = [];
 
-  const actionLabelsArr = JSON.stringify(topActions.slice(0, 10).map((a: ZMember) => ACTION_LABELS[a.member] ?? a.member));
-  const actionScoresArr = JSON.stringify(topActions.slice(0, 10).map((a: ZMember) => a.score));
+  lines.push('# 🛡️ Mod Stats Dashboard');
+  lines.push('');
+  lines.push(`*${monthStr} · ${tz} · Generated ${new Date().toISOString()}*`);
+  lines.push('');
 
-  const dailyLabels = JSON.stringify(sortedDaily.map((d: ZMember) => `${monthStr}-${d.member}`));
-  const dailyScores = JSON.stringify(sortedDaily.map((d: ZMember) => d.score));
+  lines.push('## At a Glance');
+  lines.push('');
+  lines.push('| Total Actions | Active Days | Avg/Day | Community Health |');
+  lines.push('|---:|---:|---:|---:|');
+  lines.push(`| **${totalActions}** | **${activeDays}** | **${avgPerDay}** | ${healthEmoji} **${healthPct}%** |`);
+  lines.push('');
 
-  const barColors = JSON.stringify([
-    'rgba(52, 152, 219, 0.8)', 'rgba(46, 204, 113, 0.8)', 'rgba(231, 76, 60, 0.8)',
-    'rgba(155, 89, 182, 0.8)', 'rgba(241, 196, 15, 0.8)', 'rgba(26, 188, 156, 0.8)',
-    'rgba(230, 126, 34, 0.8)', 'rgba(149, 165, 166, 0.8)', 'rgba(52, 73, 94, 0.8)',
-    'rgba(243, 156, 18, 0.8)',
-  ]);
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mod Stats Dashboard</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    background: #0d1117;
-    color: #c9d1d9;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
-    padding: 24px;
+  if (topMods.length > 0) {
+    const maxMod = topMods[0].score;
+    lines.push('## 👥 Top Moderators');
+    lines.push('');
+    lines.push('| Rank | Moderator | Actions | |');
+    lines.push('|---:|:--|---:|:--|');
+    topMods.forEach((m: ZMember, idx: number) => {
+      lines.push(`| ${idx + 1} | u/${m.member} | ${m.score} | \`${bar(m.score, maxMod)}\` |`);
+    });
+    lines.push('');
+  } else {
+    lines.push('## 👥 Top Moderators');
+    lines.push('');
+    lines.push('*No activity yet this month.*');
+    lines.push('');
   }
-  .container { max-width: 1100px; margin: 0 auto; }
-  h1 { font-size: 1.6rem; margin-bottom: 4px; }
-  .subtitle { color: #8b949e; font-size: 0.85rem; margin-bottom: 24px; }
-  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 28px; }
-  .kpi {
-    background: #161b22;
-    border: 1px solid #30363d;
-    border-radius: 10px;
-    padding: 16px 20px;
-    text-align: center;
-  }
-  .kpi-value { font-size: 2rem; font-weight: 700; }
-  .kpi-label { font-size: 0.75rem; color: #8b949e; margin-top: 4px; }
-  .kpi.good .kpi-value { color: #3fb950; }
-  .kpi.warn .kpi-value { color: #d29922; }
-  .kpi.bad .kpi-value { color: #f85149; }
-  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
-  @media (max-width: 700px) { .charts { grid-template-columns: 1fr; } }
-  .chart-box {
-    background: #161b22;
-    border: 1px solid #30363d;
-    border-radius: 10px;
-    padding: 16px;
-  }
-  .chart-box h2 { font-size: 0.95rem; margin-bottom: 12px; color: #8b949e; }
-  .chart-box canvas { max-height: 280px; }
-  .chart-box.full { grid-column: 1 / -1; }
-  .footer { margin-top: 32px; font-size: 0.7rem; color: #484f58; text-align: center; }
-</style>
-</head>
-<body>
-  <div class="container">
-    <h1>🛡️ Mod Stats Dashboard</h1>
-    <p class="subtitle">${monthStr} · ${tz} · Generated ${new Date().toISOString()}</p>
 
-    <div class="kpi-grid">
-      <div class="kpi">
-        <div class="kpi-value" style="color:#58a6ff">${totalActions}</div>
-        <div class="kpi-label">Total Actions</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-value" style="color:#3fb950">${activeDays}</div>
-        <div class="kpi-label">Active Days</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-value" style="color:#d29922">${avgPerDay}</div>
-        <div class="kpi-label">Avg Actions/Day</div>
-      </div>
-      <div class="kpi ${healthPct >= 60 ? 'good' : healthPct >= 35 ? 'warn' : 'bad'}">
-        <div class="kpi-value">${healthPct}%</div>
-        <div class="kpi-label">Community Health</div>
-      </div>
-    </div>
-
-    <div class="charts">
-      <div class="chart-box">
-        <h2>Top Moderators</h2>
-        <canvas id="modChart"></canvas>
-      </div>
-      <div class="chart-box">
-        <h2>Action Breakdown</h2>
-        <canvas id="actionChart"></canvas>
-      </div>
-      <div class="chart-box full">
-        <h2>Daily Activity</h2>
-        <canvas id="dailyChart"></canvas>
-      </div>
-    </div>
-
-    <p class="footer">Generated by mod-stats — automated moderation statistics</p>
-  </div>
-
-<script>
-new Chart(document.getElementById('modChart'), {
-  type: 'bar',
-  data: {
-    labels: ${modLabels},
-    datasets: [{
-      label: 'Actions',
-      data: ${modScores},
-      backgroundColor: ${barColors},
-      borderRadius: 4,
-    }]
-  },
-  options: {
-    responsive: true,
-    plugins: { legend: { display: false } },
-    scales: {
-      y: { beginAtZero: true, ticks: { color: '#8b949e' }, grid: { color: '#21262d' } },
-      x: { ticks: { color: '#8b949e', maxRotation: 45 }, grid: { display: false } }
+  if (topActions.length > 0) {
+    const sorted = [...topActions].sort((a, b) => b.score - a.score).slice(0, 10);
+    const maxAction = sorted[0].score;
+    lines.push('## 📋 Action Breakdown');
+    lines.push('');
+    lines.push('| Action | Count | |');
+    lines.push('|:--|---:|:--|');
+    for (const a of sorted) {
+      const label = ACTION_LABELS[a.member] ?? a.member;
+      lines.push(`| ${label} | ${a.score} | \`${bar(a.score, maxAction)}\` |`);
     }
+    lines.push('');
   }
-});
 
-new Chart(document.getElementById('actionChart'), {
-  type: 'doughnut',
-  data: {
-    labels: ${actionLabelsArr},
-    datasets: [{
-      data: ${actionScoresArr},
-      backgroundColor: ${barColors},
-      borderColor: '#0d1117',
-      borderWidth: 2,
-    }]
-  },
-  options: {
-    responsive: true,
-    plugins: { legend: { position: 'right', labels: { color: '#8b949e', padding: 12 } } }
-  }
-});
-
-new Chart(document.getElementById('dailyChart'), {
-  type: 'line',
-  data: {
-    labels: ${dailyLabels},
-    datasets: [{
-      label: 'Actions',
-      data: ${dailyScores},
-      borderColor: '#58a6ff',
-      backgroundColor: 'rgba(88,166,255,0.1)',
-      fill: true,
-      tension: 0.3,
-      pointRadius: 2,
-      pointHoverRadius: 5,
-    }]
-  },
-  options: {
-    responsive: true,
-    plugins: { legend: { display: false } },
-    scales: {
-      y: { beginAtZero: true, ticks: { color: '#8b949e' }, grid: { color: '#21262d' } },
-      x: { ticks: { color: '#8b949e', maxRotation: 45, maxTicksLimit: 15 }, grid: { display: false } }
+  if (sortedDaily.length > 0) {
+    const maxDaily = Math.max(...sortedDaily.map(d => d.score));
+    lines.push('## 📅 Daily Activity');
+    lines.push('');
+    lines.push('| Date | Actions | |');
+    lines.push('|:--|---:|:--|');
+    for (const d of sortedDaily) {
+      const date = `${monthStr}-${d.member}`;
+      lines.push(`| ${date} | ${d.score} | \`${bar(d.score, maxDaily)}\` |`);
     }
+    lines.push('');
   }
-});
-</script>
-</body>
-</html>`;
+
+  if (topTargets.length > 0) {
+    const maxTarget = topTargets[0].score;
+    lines.push('## 🎯 Most-Actioned Users');
+    lines.push('');
+    lines.push('| Rank | User | Actions | |');
+    lines.push('|---:|:--|---:|:--|');
+    topTargets.forEach((t: ZMember, idx: number) => {
+      lines.push(`| ${idx + 1} | u/${t.member} | ${t.score} | \`${bar(t.score, maxTarget)}\` |`);
+    });
+    lines.push('');
+  }
+
+  lines.push('---');
+  lines.push('*Generated by [mod-stats](https://developers.reddit.com/apps/mod-stats) — automated moderation statistics*');
+
+  return lines.join('\n');
 }
