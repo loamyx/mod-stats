@@ -17,24 +17,30 @@ export async function handleUpgrade(
   console.log('[mod-stats] App upgraded — rescheduled all jobs.');
 }
 
-async function scheduleJobs(context: TriggerContext): Promise<void> {
+async function scheduleJobs(context: TriggerContext): Promise<void> {  
   const { scheduler } = context;
 
-  // Check for existing jobs to avoid duplicates
-  const existingJobs = await scheduler.listJobs();
-  const existingNames = new Set(existingJobs.map((j: any) => j.name));
-
-  if (!existingNames.has(JOBS.DAILY_WIKI_UPDATE)) {
-    await scheduler.runJob({
-      name: JOBS.DAILY_WIKI_UPDATE,
-      cron: CRON.DAILY,
-    });
+  let existingNames: Set<string> = new Set();  
+  try {  
+    const existingJobs = await scheduler.listJobs();  
+    existingNames = new Set(existingJobs.map((j: any) => j.name));  
+  } catch (e) {  
+    console.log('[mod-stats] Could not list existing jobs — will schedule fresh:', e);  
   }
 
-  if (!existingNames.has(JOBS.WEEKLY_DIGEST)) {
-    await scheduler.runJob({
-      name: JOBS.WEEKLY_DIGEST,
-      cron: CRON.WEEKLY,
-    });
+  if (!existingNames.has(JOBS.DAILY_WIKI_UPDATE)) {  
+    await scheduler.runJob({  
+      name: JOBS.DAILY_WIKI_UPDATE,  
+      cron: CRON.DAILY,  
+    });  
+    console.log('[mod-stats] Scheduled daily wiki update job.');  
   }
+
+  if (!existingNames.has(JOBS.WEEKLY_DIGEST)) {  
+    await scheduler.runJob({  
+      name: JOBS.WEEKLY_DIGEST,  
+      cron: CRON.WEEKLY,  
+    });  
+    console.log('[mod-stats] Scheduled weekly digest job.');  
+  }  
 }
