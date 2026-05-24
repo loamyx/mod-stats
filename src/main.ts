@@ -8,6 +8,7 @@ import { maybeSendDiscordWebhook } from './discordWebhook.js';
 import { generateHeatmapMarkdown } from './heatmap.js';
 import { generateDashboardHTML } from './dashboard.js';
 import { sendWeeklyDigest } from './weeklyDigest.js';
+import { handleInstall, handleUpgrade, runBackfillJob, BACKFILL_JOB } from './installEvents.js';
 
 Devvit.configure({ redditAPI: true, redis: true, http: true });
 
@@ -34,6 +35,10 @@ Devvit.addTrigger({
 });
 
 // ── Scheduled Jobs ──
+Devvit.addSchedulerJob({
+  name: BACKFILL_JOB,
+  onRun: runBackfillJob,
+});
 
 Devvit.addSchedulerJob({
   name: JOBS.DAILY_WIKI_UPDATE,
