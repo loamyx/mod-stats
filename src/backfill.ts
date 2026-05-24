@@ -34,8 +34,14 @@ export async function backfillModLog(
 ): Promise<number> {
   const { redis, reddit } = context;
 
-  // Guard: only run once per subreddit
-  const subreddit = await reddit.getCurrentSubreddit();
+  // Guard: getCurrentSubreddit can throw during OnAppInstall
+  let subreddit: any;
+  try {
+    subreddit = await reddit.getCurrentSubreddit();
+  } catch (e) {
+    console.log('[mod-stats] Backfill skipped — cannot access subreddit during install:', e);
+    return 0;
+  }
   if (!subreddit?.name) {
     console.log('[mod-stats] Backfill skipped — subreddit context not yet available.');
     return 0;
