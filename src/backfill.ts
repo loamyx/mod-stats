@@ -30,28 +30,27 @@ async function getLocalParts(context: TriggerContext, date: Date) {
  */
 export async function backfillModLog(
   context: TriggerContext,
-  maxAgeDays: number = 90
+  maxAgeDays: number = 90,
+  subredditName?: string
 ): Promise<number> {
   const { redis, reddit } = context;
 
-  // Guard: getCurrentSubreddit can throw during OnAppInstall
-  let subreddit: any;
-  try {
-    subreddit = await reddit.getCurrentSubreddit();
-  } catch (e) {
-    console.log('[mod-stats] Backfill skipped — cannot access subreddit during install:', e);
+  // Resolve subreddit name — prefer the one passed in (from a trigger payload)
+  let resolvedName = subredditName;
+  if (!resolvedName) {
+    try {
+      const sub = await reddit.getCurrentSubreddit();
+      resolvedName = sub?.name;
+    } catch (e) {
+      console.log('[mod-stats] Backfill skipped — cannot access subreddit:', e);
+      return 0;
+    }
+  }
+  if (!resolvedName) {
+    console.log('[mod-stats] Backfill skipped — no subreddit name available.');
     return 0;
   }
-  if (!subreddit?.name) {
-    console.log('[mod-stats] Backfill skipped — subreddit context not yet available.');
-    return 0;
-  }
-  const backfillKey = `modstats:backfill_done:${subreddit.name}`;
-  const alreadyDone = await redis.get(backfillKey);
-  if (alreadyDone) {
-    console.log(`[mod-stats] Backfill already done for r/${subreddit.name} — skipping.`);
-    return 0;
-  }
+  const subreddit = { name: resolvedName };
 
   console.log(`[mod-stats] Starting backfill for r/${subreddit.name}...`);
   const cutoff = new Date(Date.now() - maxAgeDays * 86400000);
