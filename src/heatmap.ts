@@ -102,15 +102,21 @@ export async function generateHeatmapMarkdown(
 ): Promise<string> {
   const { redis, settings } = context;
   const tz = ((await settings.get('timezone')) as string) ?? 'UTC';
-  const now = new Date();
+const now = new Date();
 
-  // Figure out which 3 months we need (current + previous 2)
+  // Figure out which 3 months we need (current + previous 2 in the user's tz).
+  // Resolve "current" year/month in the configured timezone FIRST, then do
+  // plain integer arithmetic. Doing setMonth() in UTC and only converting at
+  // the end shifts months backward when UTC has rolled over but the user's
+  // timezone hasn't (e.g. 8pm Eastern is past UTC midnight).
+  const current = getYearMonth(now, tz);
   const months: { year: number; month: number }[] = [];
   for (let offset = 2; offset >= 0; offset--) {
-    const d = new Date(now);
-    d.setDate(1);
-    d.setMonth(d.getMonth() - offset);
-    months.push(getYearMonth(d, tz));
+    // month is 1..12 here; convert to 0..11 for arithmetic, then back.
+    const m0 = current.month - 1 - offset;
+    const year = current.year + Math.floor(m0 / 12);
+    const month = ((m0 % 12) + 12) % 12 + 1;
+    months.push({ year, month });
   }
 
   // Fetch each month's daily counts once
