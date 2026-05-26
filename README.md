@@ -11,11 +11,11 @@ as native Reddit content with no external accounts or infrastructure.
 
 | Monthly Dashboard | Activity Heatmap |
 |---|---|
-| <img src="https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Dashboard.png" alt="Dashboard" width="400"> | <img src="https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Heatmap.png" alt="Heatmap" width="400"> |
+| ![Dashboard](https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Dashboard.png) | ![Heatmap](https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Heatmap.png) |
 
 | Discord Webhook | Weekly Modmail Digest |
 |---|---|
-| <img src="https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Discord.png" alt="Discord webhook" width="400"> | <img src="https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Digest.png" alt="Modmail digest" width="400"> |
+| ![Discord webhook](https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Discord.png) | ![Modmail digest](https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Digest.png) |
 
 ## What you get
 
@@ -56,6 +56,18 @@ In your subreddit's app settings, set:
 Hit **Save Changes**. The app immediately schedules a one-shot backfill that
 imports the last 90 days of mod actions in the background.
 
+> **Important — wiki compatibility:** mod-stats publishes reports to the 
+> classic Reddit wiki. Subreddits created after August 12, 2025 use Reddit's 
+> [new wiki experience](https://support.reddithelp.com/hc/en-us/articles/15484260038420-Reddit-wikis-for-your-communities) 
+> by default, which doesn't sync with the classic wiki. If your sub is on the 
+> new wiki, mod-stats reports will be published but won't appear in your 
+> community's main Wiki tab.
+>
+> Workaround: view reports directly at 
+> `https://old.reddit.com/r/your-subreddit/wiki/mod-stats` (or whatever wiki 
+> page name you've configured). Older subreddits using the classic wiki see 
+> reports normally.
+
 ### 3. *(Optional)* Set up Discord or Slack webhooks
 
 In the same settings panel:
@@ -70,6 +82,7 @@ In the same settings panel:
 **Integrations** → **Webhooks** → **Create Webhook** → copy the URL.
 
 **Slack webhook:** follow [Slack's incoming-webhook guide](https://api.slack.com/messaging/webhooks).
+
 
 ### 4. View your stats
 
@@ -120,6 +133,7 @@ You can also trigger anything on demand from the **subreddit menu**:
 | Notify Actions | string | `banuser,unbanuser,...` | Comma-separated, or `all` |
 | Ignore List | string | *(blank)* | Usernames to skip in webhook notifications |
 | Discord Role ID to Ping | string | *(blank)* | Optional role mention |
+
 
 ## What you don't need
 
