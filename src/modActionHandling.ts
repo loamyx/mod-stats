@@ -1,3 +1,34 @@
+import { TriggerContext } from '@devvit/public-api';
+import { TRACKED_ACTIONS } from './constants.js';
+import {
+  keyLeaderboard,
+  keyActionCounts,
+  keyDailyCounts,
+  keyTargetCounts,
+  keyDedup,
+  incrementMember,
+} from './redisHelper.js';
+
+async function getLocalParts(context: TriggerContext, date: Date) {
+  const tz = ((await context.settings.get('timezone')) as string) ?? 'UTC';
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour12: false,
+  });
+  const parts = formatter.formatToParts
+    ? formatter.formatToParts(date)
+    : [];
+  const get = (type: string) => parts.find((p: any) => p.type === type)?.value ?? '';
+  return {
+    year: parseInt(get('year')),
+    month: parseInt(get('month')),
+    day: get('day'),
+  };
+}
+
 export async function handleModAction(
   event: any,
   context: TriggerContext
