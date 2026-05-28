@@ -36,7 +36,7 @@ export async function handleModAction(
   const actionType: string = (event.action ?? '').toLowerCase();
 
   if (!actionType) {
-    console.log('[mod-stats] ModAction trigger fired with no action type:', JSON.stringify(event).slice(0, 200));
+    console.log('[mod-stats] ModAction trigger fired with no action type');
     return;
   }
 
@@ -45,7 +45,19 @@ export async function handleModAction(
     return;
   }
 
-  const actionId: string = event.id ?? `${event.action}-${event.moderator?.name}-${Date.now()}`;
+  // event.id can be an empty string (not nullish), so `??` won't fall back.
+  // Build a composite key from stable action properties — NOT Date.now(),
+  // which would change on Devvit retries and defeat dedup.
+  const actionId: string =
+    (event.id && event.id.length > 0)
+      ? event.id
+      : [
+          event.action ?? 'unknown',
+          event.moderator?.name ?? 'unknown',
+          event.targetUser?.name ?? event.targetPost?.id ?? event.targetComment?.id ?? 'none',
+          event.actionedAt ?? '',
+        ].join('~');
+
   const { redis } = context;
 
   const dedupKey = keyDedup(actionId);
