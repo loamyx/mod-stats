@@ -1,6 +1,9 @@
-import { WikiPagePermissionLevel } from '@devvit/public-api';
-import type { TriggerContext } from '@devvit/public-api';
+import type { TriggerContext, WikiPagePermissionLevel } from '@devvit/public-api';
 import { keyWikiPerm, resolveSubredditName } from './redisHelper.js';
+
+// @devvit/public-api only exports this enum as a type, so spell out the values.
+const SUBREDDIT_PERMISSIONS = 0 as WikiPagePermissionLevel.SUBREDDIT_PERMISSIONS;
+const MODS_ONLY = 2 as WikiPagePermissionLevel.MODS_ONLY;
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -46,7 +49,7 @@ export async function publishWikiPage(
         subredditName,
         page,
         listed: false,
-        permLevel: WikiPagePermissionLevel.MODS_ONLY,
+        permLevel: MODS_ONLY,
       });
       await redis.set(permKey, 'mods');
     } else if (!modsOnly && applied === 'mods') {
@@ -54,7 +57,7 @@ export async function publishWikiPage(
         subredditName,
         page,
         listed: true,
-        permLevel: WikiPagePermissionLevel.SUBREDDIT_PERMISSIONS,
+        permLevel: SUBREDDIT_PERMISSIONS,
       });
       await redis.set(permKey, 'subreddit');
     }

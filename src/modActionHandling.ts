@@ -58,7 +58,9 @@ export async function handleModAction(
       excludedMods: config.excludedMods,
       countsTarget: ENFORCEMENT_ACTIONS.has(actionType),
     });
-    await tally.commit(redis, dedupKey);
+    // Watch a key nobody writes: a duplicate delivery bumping dedupKey at the
+    // same moment must not abort this transaction and lose the action.
+    await tally.commit(redis, `${dedupKey}:txn`);
     return 'recorded';
   } catch (e) {
     // Nothing was counted. Release the claim so Devvit's retry can record it.

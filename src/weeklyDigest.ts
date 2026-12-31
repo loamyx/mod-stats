@@ -114,7 +114,7 @@ export async function sendWeeklyDigest(context: TriggerContext): Promise<void> {
   await reddit.modMail.createModInboxConversation({
     subject,
     bodyMarkdown: lines.join('\n'),
-    subredditId: context.subredditId,
+    subredditId: context.subredditId as `t5_${string}`,
   });
   console.log(`[mod-stats] Weekly digest sent to r/${subredditName}`);
 }
