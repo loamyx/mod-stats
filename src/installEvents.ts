@@ -1,94 +1,73 @@
-import { TriggerContext } from '@devvit/public-api';
-import { JOBS, CRON } from './constants.js';
-import { backfillModLog } from './backfill.js';
+import type { TriggerContext } from '@devvit/public-api';
+import { CRON, JOBS } from './constants.js';
+import { backfillChunk } from './backfill.js';
+import { keyTrackingSince } from './redisHelper.js';
 
-const BACKFILL_JOB = 'mod-stats-backfill-oneshot';
+type InstallEvent = { subreddit?: { name?: string } };
 
-export async function handleInstall(
-  event: any,
-  context: TriggerContext
+async function onInstallOrUpgrade(
+  event: InstallEvent,
+  context: TriggerContext,
+  what: string
 ): Promise<void> {
-  await scheduleJobs(context);
-  console.log('[mod-stats] App installed — scheduled wiki update + weekly digest jobs.');
-
-  // Schedule backfill as a one-shot job ~30s out, so it runs after install
-  // completes and has a fully-wired context. Pass the subreddit name from
-  // the event payload since getCurrentSubreddit() is unreliable here.
-  const subredditName = event?.subreddit?.name;
-  if (subredditName) {
-    try {
-      await context.scheduler.runJob({
-        name: BACKFILL_JOB,
-        runAt: new Date(Date.now() + 30_000),
-        data: { subredditName },
-      });
-      console.log(`[mod-stats] Scheduled backfill job for r/${subredditName}.`);
-    } catch (e) {
-      console.error('[mod-stats] Could not schedule backfill job:', e);
-    }
-  } else {
-    console.log('[mod-stats] No subreddit on install event — skipping backfill schedule.');
+  // Remember when live tracking began so the backfill only imports actions
+  // from before this moment (anything later is counted by the live trigger).
+  const sinceKey = keyTrackingSince();
+  if (!(await context.redis.get(sinceKey))) {
+    await context.redis.set(sinceKey, String(Date.now()));
   }
+
+  await scheduleJobs(context);
+  console.log(`[mod-stats] App ${what}: scheduled wiki update and weekly digest jobs.`);
+
+  // Run the backfill as a separate job shortly after, so it gets a full
+  // context. It is a no-op once finished and resumes if it was interrupted.
+  await scheduleBackfill(context, event?.subreddit?.name, 30_000);
 }
 
-export async function handleUpgrade(
-  event: any,
-  context: TriggerContext
-): Promise<void> {
-  await scheduleJobs(context);
-  console.log('[mod-stats] App upgraded — rescheduled all jobs.');
+export const handleInstall = (event: InstallEvent, context: TriggerContext) =>
+  onInstallOrUpgrade(event, context, 'installed');
 
-  const subredditName = event?.subreddit?.name;
-  if (subredditName) {
-    try {
-      await context.scheduler.runJob({
-        name: BACKFILL_JOB,
-        runAt: new Date(Date.now() + 30_000),
-        data: { subredditName },
-      });
-      console.log(`[mod-stats] Scheduled backfill job for r/${subredditName}.`);
-    } catch (e) {
-      console.error('[mod-stats] Could not schedule backfill job:', e);
-    }
-  }
+export const handleUpgrade = (event: InstallEvent, context: TriggerContext) =>
+  onInstallOrUpgrade(event, context, 'upgraded');
+
+async function scheduleBackfill(
+  context: TriggerContext,
+  subredditName: string | undefined,
+  delayMs: number
+): Promise<void> {
+  await context.scheduler.runJob({
+    name: JOBS.BACKFILL,
+    runAt: new Date(Date.now() + delayMs),
+    data: subredditName ? { subredditName } : {},
+  });
 }
 
-// Exported so main.ts can register it as a scheduler job
 export async function runBackfillJob(
   event: { data?: { subredditName?: string } },
   context: TriggerContext
 ): Promise<void> {
   const subredditName = event?.data?.subredditName;
-  const imported = await backfillModLog(context, 90, subredditName);
-  console.log(`[mod-stats] Backfill imported ${imported} historical actions.`);
+  const progress = await backfillChunk(context, subredditName);
+  if (!progress.done) {
+    await scheduleBackfill(context, subredditName, 5_000);
+  }
 }
 
-export { BACKFILL_JOB };
-
+/**
+ * Cancel every job this install has scheduled, then schedule the recurring
+ * ones fresh. This way a changed cron expression takes effect on upgrade and
+ * jobs never pile up as duplicates. If listing fails we throw so the trigger
+ * is retried, since scheduling blind could create duplicates.
+ */
 async function scheduleJobs(context: TriggerContext): Promise<void> {
   const { scheduler } = context;
 
-  let existingNames: Set<string> = new Set();
-  try {
-    const existingJobs = await scheduler.listJobs();
-    existingNames = new Set(existingJobs.map((j: any) => j.name));
-  } catch (e) {
-    console.log('[mod-stats] Could not list existing jobs — will schedule fresh:', e);
+  const existing = await scheduler.listJobs();
+  for (const job of existing) {
+    await scheduler.cancelJob(job.id);
   }
 
-  if (!existingNames.has(JOBS.DAILY_WIKI_UPDATE)) {
-    await scheduler.runJob({
-      name: JOBS.DAILY_WIKI_UPDATE,
-      cron: CRON.DAILY,
-    });
-    console.log('[mod-stats] Scheduled daily wiki update job.');
-  }
-
-  if (!existingNames.has(JOBS.WEEKLY_DIGEST)) {
-    await scheduler.runJob({
-      name: JOBS.WEEKLY_DIGEST,
-      cron: CRON.WEEKLY,
-    });
-    console.log('[mod-stats] Scheduled weekly digest job.');
-  }
+  await scheduler.runJob({ name: JOBS.WIKI_UPDATE, cron: CRON.WIKI_UPDATE });
+  await scheduler.runJob({ name: JOBS.WEEKLY_DIGEST, cron: CRON.WEEKLY });
 }

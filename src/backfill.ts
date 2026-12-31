@@ -1,114 +1,152 @@
-import { TriggerContext } from '@devvit/public-api';
-import { TRACKED_ACTIONS, REDIS_PREFIX } from './constants.js';
+import type { TriggerContext } from '@devvit/public-api';
 import {
-  keyLeaderboard,
-  keyActionCounts,
-  keyDailyCounts,
-  keyTargetCounts,
-  incrementMember,
+  BACKFILL_CHUNK_ENTRIES,
+  BACKFILL_MAX_AGE_DAYS,
+  BACKFILL_MAX_ENTRIES,
+  BACKFILL_PAGE_SIZE,
+  ENFORCEMENT_ACTIONS,
+  TRACKED_SET,
+} from './constants.js';
+import {
+  keyArchivedMonths,
+  keyBackfillDone,
+  keyBackfillState,
+  keyTrackingSince,
+  resolveSubredditName,
+  Tally,
 } from './redisHelper.js';
+import { loadConfig } from './settings.js';
+import { getLocalParts } from './time.js';
 
-const TRACKED = new Set<string>(TRACKED_ACTIONS);
+type BackfillState = {
+  /** Mod log cursor: ID of the last entry already processed. */
+  after?: string;
+  /** Timestamp (ms) of that entry, to verify the cursor really advanced. */
+  lastAt?: number;
+  scanned: number;
+  imported: number;
+  /** Ignore entries older than this (ms). */
+  cutoff: number;
+  /** Ignore entries at or after this (ms): live tracking already has them. */
+  before: number;
+};
 
-async function getLocalParts(context: TriggerContext, date: Date) {
-  const tz = ((await context.settings.get('timezone')) as string) ?? 'UTC';
-  const fmt = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  const [y, m, d] = fmt.format(date).split('-');
-  return { year: parseInt(y), month: parseInt(m), day: d };
-}
+export type BackfillProgress = { done: boolean; imported: number; scanned: number };
 
 /**
- * Backfill Redis from the subreddit mod log.
- * Only runs once per subreddit — checks a Redis flag.
- * Handles up to 90 days / 1000 entries.
- * Returns the number of actions imported.
+ * Import one chunk of the mod log into Redis.
+ *
+ * The whole log (up to BACKFILL_MAX_ENTRIES / BACKFILL_MAX_AGE_DAYS) is too
+ * much for one job run, so each run handles BACKFILL_CHUNK_ENTRIES and saves
+ * a cursor. The chunk's counters and the cursor are written in a single
+ * transaction, so a run that dies midway leaves nothing behind and the next
+ * run repeats the same chunk without double counting.
+ *
+ * The caller reschedules the job while `done` is false.
  */
-export async function backfillModLog(
+export async function backfillChunk(
   context: TriggerContext,
-  maxAgeDays: number = 90,
   subredditName?: string
-): Promise<number> {
+): Promise<BackfillProgress> {
   const { redis, reddit } = context;
+  const subreddit = subredditName || (await resolveSubredditName(context));
 
-  // Resolve subreddit name — prefer the one passed in (from a trigger payload)
-  let resolvedName = subredditName;
-  if (!resolvedName) {
-    try {
-      const sub = await reddit.getCurrentSubreddit();
-      resolvedName = sub?.name;
-    } catch (e) {
-      console.log('[mod-stats] Backfill skipped — cannot access subreddit:', e);
-      return 0;
-    }
-  }
-  if (!resolvedName) {
-    console.log('[mod-stats] Backfill skipped — no subreddit name available.');
-    return 0;
-  }
-  const subreddit = { name: resolvedName };
+  const doneKey = keyBackfillDone(subreddit);
+  const stateKey = keyBackfillState(subreddit);
 
-  const backfillKey = `${REDIS_PREFIX}:backfill_done:${subreddit.name}`;
-  const alreadyDone = await redis.get(backfillKey);
-  if (alreadyDone) {
-    console.log(`[mod-stats] Backfill already done for r/${subreddit.name} — skipping.`);
-    return 0;
+  const alreadyDone = await redis.get(doneKey);
+  if (alreadyDone !== undefined && alreadyDone !== null && alreadyDone !== '') {
+    return { done: true, imported: 0, scanned: 0 };
   }
 
-  console.log(`[mod-stats] Starting backfill for r/${subreddit.name}...`);
-  const cutoff = new Date(Date.now() - maxAgeDays * 86400000);
-  let count = 0;
-
-  // Listing.all() handles pagination internally
-  const entries = await reddit
-    .getModerationLog({ subredditName: subreddit.name, limit: 1000 })
-    .all();
-
-  if (!entries || entries.length === 0) {
-    await redis.set(backfillKey, '0');
-    console.log(`[mod-stats] Backfill complete: 0 actions found for r/${subreddit.name}`);
-    return 0;
+  let state: BackfillState;
+  const saved = await redis.get(stateKey);
+  if (saved) {
+    state = JSON.parse(saved) as BackfillState;
+  } else {
+    const since = Number(await redis.get(keyTrackingSince())) || Date.now();
+    state = {
+      scanned: 0,
+      imported: 0,
+      cutoff: Date.now() - BACKFILL_MAX_AGE_DAYS * 86_400_000,
+      before: since,
+    };
+    console.log(`[mod-stats] Starting backfill for r/${subreddit}`);
   }
 
+  const config = await loadConfig(context);
+  const want = Math.min(BACKFILL_CHUNK_ENTRIES, BACKFILL_MAX_ENTRIES - state.scanned);
+
+  let entries =
+    want > 0
+      ? await reddit
+          .getModerationLog({
+            subredditName: subreddit,
+            limit: want,
+            pageSize: BACKFILL_PAGE_SIZE,
+            after: state.after,
+          })
+          .all()
+      : [];
+
+  // The log is newest first, so a chunk that starts newer than the last one
+  // ended means the cursor was ignored. Stop rather than count entries twice.
+  if (state.lastAt !== undefined && entries.length > 0 && entries[0].createdAt.getTime() > state.lastAt) {
+    console.error('[mod-stats] Mod log cursor was not honored; stopping backfill early.');
+    entries = [];
+  }
+
+  const tally = new Tally();
+  let reachedCutoff = false;
+
+  // The mod log is newest first.
   for (const entry of entries) {
+    state.scanned++;
+    state.after = entry.id;
+
+    const at = entry.createdAt.getTime();
+    state.lastAt = at;
+    if (at < state.cutoff) {
+      reachedCutoff = true;
+      break;
+    }
+    if (at >= state.before) continue;
+
     const actionType = (entry.type ?? '').toLowerCase();
-    if (!TRACKED.has(actionType)) continue;
+    if (!TRACKED_SET.has(actionType)) continue;
 
-    const entryDate = entry.createdAt;
-    if (entryDate < cutoff) continue;
+    const moderator = entry.moderatorName ?? '';
+    if (!moderator || moderator === '[deleted]') continue;
 
-    const { year, month, day } = await getLocalParts(context, entryDate);
-
-    const modName = entry.moderatorName ?? 'unknown';
-    if (modName === '[deleted]' || !modName) continue;
-
-    // Write leaderboard
-    await incrementMember(redis, keyLeaderboard(year, month), modName);
-
-    // Write action counts
-    await redis.zIncrBy(keyActionCounts(year, month), actionType, 1);
-
-    // Daily bucket (member is just the day-of-month — year/month are already in the key)
-    await redis.zIncrBy(keyDailyCounts(year, month), day, 1);
-
-    // Target user
     const target = entry.target?.author ?? '';
-    if (target && target !== '[deleted]') {
-      await incrementMember(redis, keyTargetCounts(year, month), target);
-    }
-
-    count++;
-    if (count % 100 === 0) {
-      console.log(`[mod-stats] Backfill progress: ${count} actions...`);
-    }
+    tally.addAction({
+      actionType,
+      moderator,
+      target: target === '[deleted]' ? '' : target,
+      local: getLocalParts(entry.createdAt, config.tz),
+      excludedMods: config.excludedMods,
+      countsTarget: ENFORCEMENT_ACTIONS.has(actionType),
+    });
+    state.imported++;
   }
 
-  // Mark done
-  await redis.set(backfillKey, String(count));
-  console.log(`[mod-stats] Backfill complete: ${count} actions imported for r/${subreddit.name}`);
-  return count;
+  const done =
+    reachedCutoff || entries.length < want || want <= 0 || state.scanned >= BACKFILL_MAX_ENTRIES;
+
+  await tally.commit(redis, stateKey, async (txn) => {
+    if (done) {
+      await txn.set(doneKey, String(state.imported));
+      await txn.del(stateKey);
+      // Archived month pages were rendered before this history existed.
+      await txn.del(keyArchivedMonths());
+    } else {
+      await txn.set(stateKey, JSON.stringify(state));
+    }
+  });
+
+  console.log(
+    `[mod-stats] Backfill ${done ? 'complete' : 'progress'} for r/${subreddit}: ` +
+      `${state.imported} imported of ${state.scanned} scanned`
+  );
+  return { done, imported: state.imported, scanned: state.scanned };
 }

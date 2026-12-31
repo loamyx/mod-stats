@@ -1,141 +1,135 @@
-import { TriggerContext } from '@devvit/public-api';
+import type { TriggerContext } from '@devvit/public-api';
+import type { ModAction } from '@devvit/protos';
 import { ACTION_LABELS } from './constants.js';
+import { isDiscordWebhook, isSlackWebhook, isValidRoleId, parseList } from './settings.js';
 
-const KNOWN_WEBHOOK_HOSTS = [
-  'discord.com',
-  'canary.discord.com',
-  'ptb.discord.com',
-  'discordapp.com',
-  'canary.discordapp.com',
-  'ptb.discordapp.com',
-];
+const MAX_RETRY_WAIT_MS = 3_000;
 
-function isSlackWebhook(url: string): boolean {
-  return url.startsWith('https://hooks.slack.com/');
+/** Reddit usernames can contain underscores, which Discord reads as italics. */
+export function escapeMarkdown(text: string): string {
+  return text.replace(/([\\_*~`|>\[\]()])/g, '\\$1');
 }
 
-function isDiscordWebhook(url: string): boolean {
-  return KNOWN_WEBHOOK_HOSTS.some((host) =>
-    url.startsWith(`https://${host}/api/webhooks/`)
-  );
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function maybeSendDiscordWebhook(
-  event: any,
-  context: TriggerContext
-): Promise<void> {
+/** POST JSON, retrying once if the service rate-limits with a short wait. */
+async function postJson(url: string, payload: unknown, label: string): Promise<void> {
+  const send = () =>
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+  let response = await send();
+  if (response.status === 429) {
+    let waitMs = Number(response.headers.get('retry-after')) * 1000;
+    if (!Number.isFinite(waitMs) || waitMs <= 0) {
+      try {
+        waitMs = Number(((await response.json()) as { retry_after?: number }).retry_after) * 1000;
+      } catch {
+        waitMs = NaN;
+      }
+    }
+    if (Number.isFinite(waitMs) && waitMs > 0 && waitMs <= MAX_RETRY_WAIT_MS) {
+      await sleep(waitMs);
+      response = await send();
+    } else {
+      console.error(`[mod-stats] ${label} webhook rate limited; message dropped.`);
+      return;
+    }
+  }
+  if (!response.ok) {
+    console.error(`[mod-stats] ${label} webhook failed: ${response.status}`);
+  }
+}
+
+/** Webhook delivery is best effort: failures are logged, never thrown. */
+export async function maybeSendWebhook(event: ModAction, context: TriggerContext): Promise<void> {
   try {
-    const webhookUrl = (await context.settings.get('webhook')) as string;
-    const webhookEnabled = ((await context.settings.get('webhookEnabled')) as boolean) ?? true;
-
-    if (!webhookUrl) return;
-    if (!webhookEnabled) return;
+    const s = await context.settings.getAll();
+    const webhookUrl = typeof s.webhook === 'string' ? s.webhook.trim() : '';
+    if (!webhookUrl || s.webhookEnabled === false) return;
 
     const isSlack = isSlackWebhook(webhookUrl);
-    const isDiscord = isDiscordWebhook(webhookUrl);
-    if (!isSlack && !isDiscord) return;
+    if (!isSlack && !isDiscordWebhook(webhookUrl)) {
+      console.error('[mod-stats] Webhook URL is not a Discord or Slack webhook; skipping.');
+      return;
+    }
 
     // ── Action filtering ──
-    const notifyOn =
-      ((await context.settings.get('webhookNotifyActions')) as string) ??
-      'banuser,unbanuser,removelink,removecomment';
     const actionType = (event.action ?? '').toLowerCase();
     const notifySet = new Set(
-      notifyOn.split(',').map((s: string) => s.trim().toLowerCase())
+      parseList(
+        typeof s.webhookNotifyActions === 'string'
+          ? s.webhookNotifyActions
+          : 'banuser,unbanuser,removelink,removecomment'
+      )
     );
     if (!notifySet.has('all') && !notifySet.has(actionType)) return;
 
-    // ── Ignore list ──
-    const ignoreListRaw = ((await context.settings.get('webhookIgnoreUsers')) as string) ?? '';
-    const ignoreList = ignoreListRaw
-      .split(',')
-      .map((u: string) => u.trim().toLowerCase())
-      .filter(Boolean);
+    // ── Ignore list (moderator or target) ──
+    const ignoreList = parseList(s.webhookIgnoreUsers);
+    const moderator = event.moderator?.name || 'unknown';
+    const target = event.targetUser?.name || '';
+    if (ignoreList.includes(moderator.toLowerCase())) return;
+    if (target && ignoreList.includes(target.toLowerCase())) return;
 
-    // ── Data extraction ──
-    const moderator = event.moderator?.name ?? event.moderatorName ?? 'unknown';
-    const target = event.targetUser?.name ?? event.targetUserName ?? '';
     const actionLabel = ACTION_LABELS[actionType] ?? actionType;
-    const subreddit = event.subreddit?.name ?? '';
+    const subreddit = event.subreddit?.name ?? context.subredditName ?? '';
+    const timestamp = (event.actionedAt ? new Date(event.actionedAt) : new Date()).toISOString();
+    const userUrl = (name: string) => `https://www.reddit.com/u/${encodeURIComponent(name)}`;
 
-    // Check ignore list for both moderator and target
-    if (ignoreList.includes(moderator.toLowerCase())) {
-      console.log(`[mod-stats] Moderator "${moderator}" is in the ignore list. Skipping webhook.`);
-      return;
-    }
-    if (target && ignoreList.includes(target.toLowerCase())) {
-      console.log(`[mod-stats] Target "${target}" is in the ignore list. Skipping webhook.`);
-      return;
-    }
-
-    const timestamp = event.createdAt
-      ? new Date(event.createdAt).toISOString()
-      : new Date().toISOString();
-
-    // ── Role ping ──
-    const rolePing = ((await context.settings.get('webhookRolePing')) as string) ?? '';
-
-    // ── Build payload ──
     if (isSlack) {
-      // Slack payload
       const text = [
         `*Mod Action:* ${actionLabel}`,
         `*Subreddit:* r/${subreddit}`,
-        `*Moderator:* <https://www.reddit.com/u/${moderator}|${moderator}>`,
-        target ? `*Target:* <https://www.reddit.com/u/${target}|${target}>` : '',
+        `*Moderator:* <${userUrl(moderator)}|${moderator}>`,
+        target ? `*Target:* <${userUrl(target)}|${target}>` : '',
         `*When:* ${timestamp}`,
       ]
         .filter(Boolean)
         .join('\n');
-
-      const payload = { text };
-
-      const response = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        console.error(`[mod-stats] Slack webhook failed: ${response.status}`);
-      }
-    } else {
-      // Discord payload
-      const description = [
-        `**Subreddit:** r/${subreddit}`,
-        `**Moderator:** [**${moderator}**](https://www.reddit.com/u/${moderator})`,
-        target ? `**Target:** [**${target}**](https://www.reddit.com/u/${target})` : '',
-        `**When:** ${timestamp}`,
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-      const payload: any = {};
-      if (rolePing) {
-        payload.content = `<@&${rolePing}>`;
-      }
-      payload.embeds = [
-        {
-          title: `🛡️ ${actionLabel}`,
-          description,
-          color: actionType.includes('ban') || actionType.includes('remove') || actionType.includes('spam')
-            ? 0xe74c3c  // red for destructive
-            : actionType.includes('approve') || actionType.includes('unban')
-            ? 0x2ecc71  // green for constructive
-            : 0x3498db, // blue for neutral
-          footer: { text: 'mod-stats • Mod Action Logger' },
-          timestamp,
-        },
-      ];
-
-      const response = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        console.error(`[mod-stats] Discord webhook failed: ${response.status}`);
-      }
+      await postJson(webhookUrl, { text }, 'Slack');
+      return;
     }
+
+    const description = [
+      `**Subreddit:** r/${escapeMarkdown(subreddit)}`,
+      `**Moderator:** [**${escapeMarkdown(moderator)}**](${userUrl(moderator)})`,
+      target ? `**Target:** [**${escapeMarkdown(target)}**](${userUrl(target)})` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const destructive = ['ban', 'remove', 'spam', 'mute'].some((w) => actionType.includes(w));
+    const reversal = actionType.startsWith('un') || actionType.includes('approve');
+    const color = reversal ? 0x2ecc71 : destructive ? 0xe74c3c : 0x3498db;
+
+    // Only ping a role when the ID is a real snowflake, and tell Discord that
+    // this one role is the only mention allowed in the message.
+    const roleId = typeof s.webhookRolePing === 'string' ? s.webhookRolePing.trim() : '';
+    const ping = isValidRoleId(roleId);
+
+    await postJson(
+      webhookUrl,
+      {
+        ...(ping ? { content: `<@&${roleId}>` } : {}),
+        allowed_mentions: { parse: [], roles: ping ? [roleId] : [] },
+        embeds: [
+          {
+            title: `🛡️ ${actionLabel}`,
+            description,
+            color,
+            footer: { text: 'mod-stats • Mod Action Logger' },
+            timestamp,
+          },
+        ],
+      },
+      'Discord'
+    );
   } catch (e) {
     console.error('[mod-stats] Webhook error:', e);
   }

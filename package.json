@@ -1,20 +1,22 @@
 {
   "name": "mod-stats",
-  "version": "0.2.0",
-  "description": "Devvit app \u2014 tracks moderator actions and publishes monthly wiki reports",
+  "version": "0.3.0",
+  "description": "Devvit app that tracks moderator actions and publishes wiki reports, a heatmap, and a weekly digest",
   "type": "module",
   "private": true,
   "scripts": {
     "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "dev": "npx devvit playtest",
     "upload": "npx devvit upload"
   },
   "dependencies": {
-    "date-fns": "^4.1.0"
+    "@devvit/public-api": "^0.11.0"
   },
   "devDependencies": {
-    "@devvit/public-api": "^0.11.0",
     "@devvit/protos": "^0.11.0",
-    "typescript": "^5.5.0"
+    "typescript": "^5.5.0",
+    "vitest": "^3.0.0"
   }
 }

@@ -1,158 +1,181 @@
-import { TriggerContext } from '@devvit/public-api';
-import { ACTION_LABELS, TRACKED_ACTIONS } from './constants.js';
+import type { TriggerContext } from '@devvit/public-api';
+import { ACTION_LABELS } from './constants.js';
 import {
-  keyLeaderboard,
-  keyActionCounts,
-  keyDailyCounts,
-  keyTargetCounts,
+  getAllMembers,
   getTopMembers,
+  keyActionCounts,
+  keyArchivedMonths,
+  keyDailyCounts,
+  keyLeaderboard,
+  keyTargetCounts,
+  resolveSubredditName,
 } from './redisHelper.js';
+import { loadConfig, type Config } from './settings.js';
+import { getLocalParts, monthKey, shiftMonth } from './time.js';
+import { publishWikiPage } from './wiki.js';
 
-async function getLocalDate(context: TriggerContext): Promise<{ year: number; month: number; iso: string }> {
-  const tz = ((await context.settings.get('timezone')) as string) ?? 'UTC';
-  const now = new Date();
-  const formatter = new Intl.DateTimeFormat('en-CA', {
+const ARCHIVE_LOOKBACK_MONTHS = 3;
+
+function localTimestamp(date: Date, tz: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
     timeZone: tz,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
-  const parts = formatter.formatToParts
-    ? formatter.formatToParts(now)
-    : [];
-  const get = (type: string) => parts.find((p: any) => p.type === type)?.value ?? '';
-  const dateStr = `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}:${get('second')}`;
-  const iso = `${dateStr}${formatter.resolvedOptions().timeZone === 'UTC' ? 'Z' : ''}`;
-  const year = parseInt(get('year'));
-  const month = parseInt(get('month'));
-  return { year, month, iso };
+    hourCycle: 'h23',
+  })
+    .format(date)
+    .replace(',', '');
 }
 
-export async function generateModStatsWiki(
+/** Render one month's stats. Returns null when the month has no data. */
+async function renderMonth(
   context: TriggerContext,
-  showToast = false
-): Promise<void> {
-const { redis, reddit, settings } = context;
-  // ui only exists when called from a menu action / form, not from scheduled jobs
-  const ui = (context as any).ui as { showToast: (msg: string) => void } | undefined;
-  
-  let subreddit: any;
-  try {
-    subreddit = await reddit.getCurrentSubreddit();
-  } catch (e) {
-    console.error('[mod-stats] Failed to get subreddit:', e);
-    return;
-  }
+  config: Config,
+  year: number,
+  month: number
+): Promise<string[] | null> {
+  const { redis } = context;
+  const monthStr = monthKey(year, month);
 
-  const topN = ((await settings.get('wikiTopN')) as number) ?? 10;
-  const wikiPage = ((await settings.get('wikiPageName')) as string) ?? 'mod-stats';
-  const tz = ((await settings.get('timezone')) as string) ?? 'UTC';
+  const [topMods, actions, topTargets, daily] = await Promise.all([
+    getTopMembers(redis, keyLeaderboard(year, month), config.topN),
+    getAllMembers(redis, keyActionCounts(year, month)),
+    getTopMembers(redis, keyTargetCounts(year, month), config.topN),
+    getAllMembers(redis, keyDailyCounts(year, month)),
+  ]);
 
-  const { year, month, iso } = await getLocalDate(context);
-  const monthStr = `${year}-${String(month).padStart(2, '0')}`;
+  if (topMods.length === 0 && actions.length === 0) return null;
 
-  const lines: string[] = [
-    `# Moderation Statistics — ${monthStr} (${tz})`,
-    '',
-    `> Last updated: ${iso}`,
-    '',
-  ];
+  const lines: string[] = [];
 
-  // ── Top Moderators ──
-  const topMods = await getTopMembers(redis, keyLeaderboard(year, month), topN);
   if (topMods.length > 0) {
-    lines.push('## Top Moderators');
-    lines.push('');
-    lines.push('| Rank | Moderator | Actions |');
-    lines.push('|------|-----------|---------|');
+    lines.push('## Top Moderators', '', '| Rank | Moderator | Actions |', '|------|-----------|---------|');
     topMods.forEach((entry, idx) => {
       lines.push(`| ${idx + 1} | u/${entry.member} | ${entry.score} |`);
     });
     lines.push('');
   }
 
-  // ── Action Breakdown ──
-  const topActions = await getTopMembers(redis, keyActionCounts(year, month), TRACKED_ACTIONS.length);
-  if (topActions.length > 0) {
-    lines.push('## Action Breakdown');
-    lines.push('');
-    lines.push('| Action | Count |');
-    lines.push('|--------|-------|');
-    for (const entry of topActions) {
-      const label = ACTION_LABELS[entry.member] ?? entry.member;
-      lines.push(`| ${label} | ${entry.score} |`);
+  if (actions.length > 0) {
+    lines.push('## Action Breakdown', '', '| Action | Count |', '|--------|-------|');
+    for (const entry of actions) {
+      lines.push(`| ${ACTION_LABELS[entry.member] ?? entry.member} | ${entry.score} |`);
     }
     lines.push('');
   }
 
-  // ── Most Actioned Users ──
-  const topTargets = await getTopMembers(redis, keyTargetCounts(year, month), topN);
   if (topTargets.length > 0) {
-    lines.push('## Most Actioned Users');
-    lines.push('');
-    lines.push('| User | Times Actioned |');
-    lines.push('|------|----------------|');
+    lines.push(
+      '## Most Actioned Users',
+      '',
+      '*Removals, spam removals, bans, mutes and wiki bans only.*',
+      '',
+      '| User | Times Actioned |',
+      '|------|----------------|'
+    );
     for (const entry of topTargets) {
       lines.push(`| u/${entry.member} | ${entry.score} |`);
     }
     lines.push('');
   }
 
-  // ── Daily Activity ──
-  const dailyData = await getTopMembers(redis, keyDailyCounts(year, month), 31);
-  if (dailyData.length > 0) {
-    lines.push('## Daily Activity');
-    lines.push('');
-    lines.push('| Day | Actions |');
-    lines.push('|-----|---------|');
-    const sorted = [...dailyData].sort((a, b) => a.member.localeCompare(b.member));
+  if (daily.length > 0) {
+    lines.push('## Daily Activity', '', '| Day | Actions |', '|-----|---------|');
+    const sorted = [...daily].sort((a, b) => a.member.localeCompare(b.member));
     for (const entry of sorted) {
       lines.push(`| ${monthStr}-${entry.member} | ${entry.score} |`);
     }
     lines.push('');
   }
 
-  if (topMods.length === 0 && topActions.length === 0) {
-    lines.push('*No moderation data recorded yet. Perform some mod actions and check back later.*');
-    lines.push('');
-  }
+  return lines;
+}
 
-  // ── Watermark ──
-  const watermarkUrl = `https://www.reddit.com/r/${subreddit.name}/wiki/${wikiPage}`;
-  lines.push('---');
-  lines.push(`*Generated by [mod-stats](${watermarkUrl}) — an automated moderation statistics app*`);
+/**
+ * Publish the current month's stats page, and archive any recently finished
+ * month to its own page ({wikiPage}/YYYY-MM) so it is not lost at rollover.
+ * Throws if the main page cannot be written.
+ */
+export async function generateModStatsWiki(context: TriggerContext): Promise<string> {
+  const { redis } = context;
+  const config = await loadConfig(context);
+  const subredditName = await resolveSubredditName(context);
+  const now = new Date();
+  const { year, month } = getLocalParts(now, config.tz);
+  const baseUrl = `https://www.reddit.com/r/${subredditName}/wiki/${config.wikiPage}`;
+  const footer = [
+    '---',
+    '*Generated by [mod-stats](https://developers.reddit.com/apps/mod-stats), an automated moderation statistics app*',
+  ];
 
-const content = lines.join('\n');   
-  const subName = subreddit.name;
-
-  try {
-    await reddit.getWikiPage(subName, wikiPage);
-    await reddit.updateWikiPage({
-      subredditName: subName,
-      page: wikiPage,
-      content,
-      reason: 'Auto-update mod stats',
-    });
-    console.log(`[mod-stats] Wiki page "${wikiPage}" updated for r/${subName}`);
-  } catch {
+  // ── Archive finished months that have not been archived yet ──
+  const archivedKey = keyArchivedMonths();
+  const archived = new Set((await getAllMembers(redis, archivedKey)).map((m) => m.member));
+  for (let back = ARCHIVE_LOOKBACK_MONTHS; back >= 1; back--) {
+    const past = shiftMonth(year, month, -back);
+    const pastStr = monthKey(past.year, past.month);
+    if (archived.has(pastStr)) continue;
     try {
-      await reddit.createWikiPage({
-        subredditName: subName,
-        page: wikiPage,
+      const body = await renderMonth(context, config, past.year, past.month);
+      if (!body) continue;
+      const content = [
+        `# Moderation Statistics: ${pastStr} (${config.tz})`,
+        '',
+        `> Final report for ${pastStr}. [Current month](${baseUrl})`,
+        '',
+        ...body,
+        ...footer,
+      ].join('\n');
+      await publishWikiPage(
+        context,
+        `${config.wikiPage}/${pastStr}`,
         content,
-        reason: 'Initial mod stats page',
-      });
-      console.log(`[mod-stats] Wiki page "${wikiPage}" created for r/${subName}`);
+        `Archive mod stats for ${pastStr}`,
+        config.wikiModsOnly
+      );
+      await redis.zAdd(archivedKey, { member: pastStr, score: past.year * 100 + past.month });
+      archived.add(pastStr);
     } catch (e) {
-      console.error(`[mod-stats] Failed to create/update wiki page:`, e);
+      console.error(`[mod-stats] Could not archive ${pastStr}:`, e);
     }
   }
 
-  if (showToast && ui) {
-    ui.showToast('✅ Stats wiki updated!');
+  // ── Current month ──
+  const monthStr = monthKey(year, month);
+  const lines: string[] = [
+    `# Moderation Statistics: ${monthStr} (${config.tz})`,
+    '',
+    `> Last updated: ${localTimestamp(now, config.tz)} (${config.tz})`,
+    '',
+  ];
+
+  const body = await renderMonth(context, config, year, month);
+  if (body) {
+    lines.push(...body);
+  } else {
+    lines.push('*No moderation data recorded yet this month. Check back later.*', '');
   }
+
+  if (archived.size > 0) {
+    lines.push('## Previous Months', '');
+    for (const past of [...archived].sort().reverse()) {
+      lines.push(`- [${past}](${baseUrl}/${past})`);
+    }
+    lines.push('');
+  }
+
+  lines.push(...footer);
+
+  const url = await publishWikiPage(
+    context,
+    config.wikiPage,
+    lines.join('\n'),
+    'Auto-update mod stats',
+    config.wikiModsOnly
+  );
+  console.log(`[mod-stats] Wiki page "${config.wikiPage}" updated for r/${subredditName}`);
+  return url;
 }

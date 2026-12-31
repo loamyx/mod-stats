@@ -1,18 +1,14 @@
-import { Devvit, TriggerContext } from '@devvit/public-api';
-import { JOBS, CRON } from './constants.js';
-import { appSettings } from './settings.js';
+import { Devvit } from '@devvit/public-api';
+import { JOBS } from './constants.js';
+import { appSettings, loadConfig } from './settings.js';
 import { handleModAction } from './modActionHandling.js';
 import { generateModStatsWiki } from './modStatsWiki.js';
-import {
-  handleInstall,
-  handleUpgrade,
-  runBackfillJob,
-  BACKFILL_JOB,
-} from './installEvents.js';
-import { maybeSendDiscordWebhook } from './discordWebhook.js';
+import { handleInstall, handleUpgrade, runBackfillJob } from './installEvents.js';
+import { maybeSendWebhook } from './discordWebhook.js';
 import { generateHeatmapMarkdown } from './heatmap.js';
 import { generateDashboardMarkdown } from './dashboard.js';
 import { sendWeeklyDigest } from './weeklyDigest.js';
+import { publishWikiPage } from './wiki.js';
 
 Devvit.configure({ redditAPI: true, redis: true, http: true });
 
@@ -23,124 +19,128 @@ Devvit.addSettings(appSettings);
 Devvit.addTrigger({
   event: 'ModAction',
   onEvent: async (event, context) => {
-    await handleModAction(event, context);
-    await maybeSendDiscordWebhook(event, context);
+    const result = await handleModAction(event, context);
+    // A retried delivery has already been announced.
+    if (result !== 'duplicate' && result !== 'ignored') {
+      await maybeSendWebhook(event, context);
+    }
   },
 });
 
-Devvit.addTrigger({
-  event: 'AppInstall',
-  onEvent: handleInstall,
-});
-
-Devvit.addTrigger({
-  event: 'AppUpgrade',
-  onEvent: handleUpgrade,
-});
+Devvit.addTrigger({ event: 'AppInstall', onEvent: handleInstall });
+Devvit.addTrigger({ event: 'AppUpgrade', onEvent: handleUpgrade });
 
 // ── Scheduled Jobs ──
 
 Devvit.addSchedulerJob({
-  name: JOBS.DAILY_WIKI_UPDATE,
+  name: JOBS.WIKI_UPDATE,
   onRun: async (_event, context) => {
-    await generateModStatsWiki(context);
+    try {
+      await generateModStatsWiki(context);
+    } catch (e) {
+      console.error('[mod-stats] Scheduled wiki update failed:', e);
+    }
   },
 });
 
 Devvit.addSchedulerJob({
   name: JOBS.WEEKLY_DIGEST,
   onRun: async (_event, context) => {
-    await sendWeeklyDigest(context);
+    try {
+      await sendWeeklyDigest(context);
+    } catch (e) {
+      console.error('[mod-stats] Scheduled weekly digest failed:', e);
+    }
   },
 });
 
 Devvit.addSchedulerJob({
-  name: BACKFILL_JOB,
-  onRun: runBackfillJob,
+  name: JOBS.BACKFILL,
+  onRun: async (event, context) => {
+    try {
+      await runBackfillJob(event as { data?: { subredditName?: string } }, context);
+    } catch (e) {
+      // Nothing from the failed chunk was saved; the next upgrade resumes it.
+      console.error('[mod-stats] Backfill chunk failed:', e);
+    }
+  },
 });
 
-// ── Helpers ──
-
-async function publishWikiPage(
-  context: TriggerContext,
-  pageSlug: string,
-  content: string,
-  reason: string
-): Promise<{ subredditName: string; url: string }> {
-  const subreddit = await context.reddit.getCurrentSubreddit();
-  try {
-    await context.reddit.getWikiPage(subreddit.name, pageSlug);
-    await context.reddit.updateWikiPage({
-      subredditName: subreddit.name,
-      page: pageSlug,
-      content,
-      reason,
-    });
-  } catch {
-    await context.reddit.createWikiPage({
-      subredditName: subreddit.name,
-      page: pageSlug,
-      content,
-      reason: `Initial ${pageSlug}`,
-    });
-  }
-  return {
-    subredditName: subreddit.name,
-    url: `https://www.reddit.com/r/${subreddit.name}/wiki/${pageSlug}`,
-  };
-}
-
-// ── Menu Items ──
+// ── Menu Items (moderators only) ──
 
 Devvit.addMenuItem({
   label: '📊 Update Stats Wiki Now',
   location: 'subreddit',
+  forUserType: 'moderator',
   onPress: async (_event, context) => {
-    await generateModStatsWiki(context);
-    context.ui.showToast('✅ Stats wiki updated!');
+    try {
+      await generateModStatsWiki(context);
+      context.ui.showToast('✅ Stats wiki updated!');
+    } catch (e) {
+      console.error('[mod-stats] Manual wiki update failed:', e);
+      context.ui.showToast('❌ Could not update the stats wiki. Check the app logs.');
+    }
   },
 });
 
 Devvit.addMenuItem({
   label: '📈 Open Dashboard',
   location: 'subreddit',
+  forUserType: 'moderator',
   onPress: async (_event, context) => {
-    const markdown = await generateDashboardMarkdown(context);
-    const wikiPage = ((await context.settings.get('wikiPageName')) as string) ?? 'mod-stats';
-    const dashboardPage = `${wikiPage}-dashboard`;
-    const { url } = await publishWikiPage(
-      context,
-      dashboardPage,
-      markdown,
-      'Dashboard update'
-    );
-    context.ui.navigateTo(url);
+    try {
+      const config = await loadConfig(context);
+      const markdown = await generateDashboardMarkdown(context);
+      const url = await publishWikiPage(
+        context,
+        `${config.wikiPage}-dashboard`,
+        markdown,
+        'Dashboard update',
+        config.wikiModsOnly
+      );
+      context.ui.navigateTo(url);
+    } catch (e) {
+      console.error('[mod-stats] Dashboard failed:', e);
+      context.ui.showToast('❌ Could not publish the dashboard. Check the app logs.');
+    }
   },
 });
 
 Devvit.addMenuItem({
   label: '🔥 Open Activity Heatmap',
   location: 'subreddit',
+  forUserType: 'moderator',
   onPress: async (_event, context) => {
-    const markdown = await generateHeatmapMarkdown(context);
-    const wikiPage = ((await context.settings.get('wikiPageName')) as string) ?? 'mod-stats';
-    const heatmapPage = `${wikiPage}-heatmap`;
-    const { url } = await publishWikiPage(
-      context,
-      heatmapPage,
-      markdown,
-      'Heatmap update'
-    );
-    context.ui.navigateTo(url);
+    try {
+      const config = await loadConfig(context);
+      const markdown = await generateHeatmapMarkdown(context);
+      const url = await publishWikiPage(
+        context,
+        `${config.wikiPage}-heatmap`,
+        markdown,
+        'Heatmap update',
+        config.wikiModsOnly
+      );
+      context.ui.navigateTo(url);
+    } catch (e) {
+      console.error('[mod-stats] Heatmap failed:', e);
+      context.ui.showToast('❌ Could not publish the heatmap. Check the app logs.');
+    }
   },
 });
 
 Devvit.addMenuItem({
   label: '📬 Send Weekly Digest Now',
   location: 'subreddit',
+  forUserType: 'moderator',
   onPress: async (_event, context) => {
-    await sendWeeklyDigest(context);
-    context.ui.showToast('✅ Weekly digest sent to modmail.');
+    try {
+      await sendWeeklyDigest(context);
+      context.ui.showToast('✅ Weekly digest sent to modmail.');
+    } catch (e) {
+      console.error('[mod-stats] Manual weekly digest failed:', e);
+      context.ui.showToast('❌ Could not send the digest. Check the app logs.');
+    }
   },
 });
 

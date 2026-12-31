@@ -1,119 +1,120 @@
-import { TriggerContext, ZMember } from '@devvit/public-api';
+import type { TriggerContext } from '@devvit/public-api';
 import { ACTION_LABELS } from './constants.js';
 import {
-  keyLeaderboard,
-  keyActionCounts,
+  getAllMembers,
   keyDailyCounts,
-  getTopMembers,
+  keyDayActions,
+  keyDayMods,
+  resolveSubredditName,
 } from './redisHelper.js';
+import { loadConfig } from './settings.js';
+import { getLocalParts, previousDays } from './time.js';
 
-async function getLocalMonthInfo(context: TriggerContext) {
-  const tz = ((await context.settings.get('timezone')) as string) ?? 'America/New_York';
-  const now = new Date();
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-  const parts = formatter.formatToParts
-    ? formatter.formatToParts(now)
-    : [];
-  const get = (type: string) => parts.find((p: any) => p.type === type)?.value ?? '';
-  return {
-    year: parseInt(get('year')),
-    month: parseInt(get('month')),
-    day: get('day'),
-    tz,
-  };
+const TOP_MODS = 5;
+const TOP_ACTIONS = 10;
+
+function addInto(totals: Map<string, number>, members: { member: string; score: number }[]): void {
+  for (const m of members) totals.set(m.member, (totals.get(m.member) ?? 0) + m.score);
 }
 
-export async function sendWeeklyDigest(
-  context: TriggerContext
-): Promise<void> {
-  const { redis, reddit, settings } = context;
+function ranked(totals: Map<string, number>, limit: number): [string, number][] {
+  return [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit);
+}
 
-  let subreddit: any;
-  try {
-    subreddit = await reddit.getCurrentSubreddit();
-  } catch (e) {
-    console.error('[mod-stats] Weekly digest: failed to get subreddit', e);
-    return;
+/**
+ * Send a digest covering the 7 full days before today (in the configured
+ * timezone) to modmail. Throws if it cannot be sent.
+ */
+export async function sendWeeklyDigest(context: TriggerContext): Promise<void> {
+  const { redis, reddit } = context;
+  const config = await loadConfig(context);
+  const subredditName = await resolveSubredditName(context);
+
+  const days = previousDays(getLocalParts(new Date(), config.tz), 7);
+  const rangeStr = `${days[0].dateKey} to ${days[days.length - 1].dateKey}`;
+
+  // Day totals come from the monthly daily-count sets (a week can span two).
+  const monthSets = new Map<string, Map<string, number>>();
+  for (const d of days) {
+    const key = keyDailyCounts(d.year, d.month);
+    if (!monthSets.has(key)) {
+      const members = await getAllMembers(redis, key);
+      monthSets.set(key, new Map(members.map((m) => [m.member, m.score])));
+    }
   }
+  const dayTotals = days.map((d) => ({
+    dateKey: d.dateKey,
+    count: monthSets.get(keyDailyCounts(d.year, d.month))?.get(d.day) ?? 0,
+  }));
+  const totalActions = dayTotals.reduce((sum, d) => sum + d.count, 0);
+  const activeDays = dayTotals.filter((d) => d.count > 0).length;
+  const busiest = dayTotals.reduce((a, b) => (b.count > a.count ? b : a), dayTotals[0]);
 
-  const { year, month, day, tz } = await getLocalMonthInfo(context);
-  const monthStr = `${year}-${String(month).padStart(2, '0')}`;
-
-  const topN = 5;
-
-  const [topMods, topActions, dailyData] = await Promise.all([
-    getTopMembers(redis, keyLeaderboard(year, month), topN),
-    getTopMembers(redis, keyActionCounts(year, month), 22),
-    getTopMembers(redis, keyDailyCounts(year, month), 31),
-  ]);
-
-  const totalActions = topActions.reduce((sum: number, a: ZMember) => sum + a.score, 0);
-  const busiestDay = dailyData.length > 0
-    ? dailyData.reduce((a: ZMember, b: ZMember) => (a.score > b.score ? a : b))
-    : null;
+  // Per-moderator and per-action breakdowns come from the per-day sets.
+  const modTotals = new Map<string, number>();
+  const actionTotals = new Map<string, number>();
+  const perDay = await Promise.all(
+    days.map((d) =>
+      Promise.all([
+        getAllMembers(redis, keyDayMods(d.dateKey)),
+        getAllMembers(redis, keyDayActions(d.dateKey)),
+      ])
+    )
+  );
+  for (const [mods, actions] of perDay) {
+    addInto(modTotals, mods);
+    addInto(actionTotals, actions);
+  }
+  const breakdownTotal = [...actionTotals.values()].reduce((a, b) => a + b, 0);
 
   const lines: string[] = [
-    `# 🛡️ Weekly Moderation Digest — r/${subreddit.name}`,
+    `# 🛡️ Weekly Moderation Digest: r/${subredditName}`,
     '',
-    `> Period: ${monthStr} · Generated: ${new Date().toISOString()} · Timezone: ${tz}`,
+    `> ${rangeStr} (${config.tz})`,
     '',
-    `## 📊 This Month So Far`,
-    '',
-    `**${totalActions} total actions** across ${dailyData.filter((d: ZMember) => d.score > 0).length} active days.`,
+    `**${totalActions} total actions** across ${activeDays} active day${activeDays === 1 ? '' : 's'}.`,
     '',
   ];
 
-  if (busiestDay) {
-    lines.push(`Busiest day: **${monthStr}-${busiestDay.member}** (${busiestDay.score} actions)`);
-    lines.push('');
+  if (totalActions > 0) {
+    lines.push(`Busiest day: **${busiest.dateKey}** (${busiest.count} actions)`, '');
   }
 
+  const topMods = ranked(modTotals, TOP_MODS);
   if (topMods.length > 0) {
-    lines.push('## 👥 Top Moderators');
-    lines.push('');
-    lines.push('| Rank | Moderator | Actions |');
-    lines.push('|------|-----------|---------|');
-    topMods.forEach((entry: ZMember, idx: number) => {
-      lines.push(`| ${idx + 1} | u/${entry.member} | ${entry.score} |`);
-    });
+    lines.push('## 👥 Top Moderators', '', '| Rank | Moderator | Actions |', '|------|-----------|---------|');
+    topMods.forEach(([name, count], idx) => lines.push(`| ${idx + 1} | u/${name} | ${count} |`));
     lines.push('');
   }
 
+  const topActions = ranked(actionTotals, TOP_ACTIONS);
   if (topActions.length > 0) {
-    lines.push('## 📋 Action Breakdown');
-    lines.push('');
-    lines.push('| Action | Count |');
-    lines.push('|--------|-------|');
-    const sorted = [...topActions].sort((a: ZMember, b: ZMember) => b.score - a.score);
-    for (const entry of sorted.slice(0, 10)) {
-      const label = ACTION_LABELS[entry.member] ?? entry.member;
-      lines.push(`| ${label} | ${entry.score} |`);
+    lines.push('## 📋 Action Breakdown', '', '| Action | Count |', '|--------|-------|');
+    for (const [action, count] of topActions) {
+      lines.push(`| ${ACTION_LABELS[action] ?? action} | ${count} |`);
     }
     lines.push('');
   }
 
-  lines.push('---');
-  lines.push('*Generated by [mod-stats](https://developers.reddit.com/apps/mod-stats) — automated moderation statistics*');
-
-  const subject = `🛡️ Moderation Digest — r/${subreddit.name} (${monthStr})`;
-  const body = lines.join('\n');
-
-  try {
-    await reddit.sendPrivateMessage({
-      to: `/r/${subreddit.name}`,
-      subject,
-      text: body,
-    });
-    console.log(`[mod-stats] Weekly digest sent to r/${subreddit.name}`);
-  } catch (e) {
-    console.error('[mod-stats] Weekly digest failed:', e);
+  if (breakdownTotal < totalActions) {
+    lines.push(
+      '*Per-moderator and per-action detail is only available for days tracked by this version of the app, so the tables above may cover fewer days than the total.*',
+      ''
+    );
   }
+
+  lines.push(
+    '---',
+    '*Generated by [mod-stats](https://developers.reddit.com/apps/mod-stats), automated moderation statistics*'
+  );
+
+  // Modmail subjects are capped at 100 characters.
+  const subject = `Moderation Digest: r/${subredditName} (${rangeStr})`.slice(0, 100);
+
+  await reddit.modMail.createModInboxConversation({
+    subject,
+    bodyMarkdown: lines.join('\n'),
+    subredditId: context.subredditId,
+  });
+  console.log(`[mod-stats] Weekly digest sent to r/${subredditName}`);
 }
