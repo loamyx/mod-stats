@@ -11,11 +11,11 @@ as native Reddit content with no external accounts or infrastructure.
 
 | Monthly Dashboard | Activity Heatmap |
 |---|---|
-| ![Dashboard](https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Dashboard.png) | ![Heatmap](https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Heatmap.png) |
+| ![Dashboard](https://raw.githubusercontent.com/loamyx/mod-stats/main/assets/Dashboard.png) | ![Heatmap](https://raw.githubusercontent.com/loamyx/mod-stats/main/assets/Heatmap.png) |
 
 | Discord Webhook | Weekly Modmail Digest |
 |---|---|
-| ![Discord webhook](https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Discord.png) | ![Modmail digest](https://raw.githubusercontent.com/loamyx/mod-stats/main/src/Digest.png) |
+| ![Discord webhook](https://raw.githubusercontent.com/loamyx/mod-stats/main/assets/Discord.png) | ![Modmail digest](https://raw.githubusercontent.com/loamyx/mod-stats/main/assets/Digest.png) |
 
 ## What you get
 
@@ -31,13 +31,21 @@ as native Reddit content with no external accounts or infrastructure.
 - **Optional Discord and Slack webhooks** — mod actions stream to your team
   chat in real time as rich embeds (Discord) or plain text (Slack), with
   per-community URL, action filters, ignore list, and role pings.
-- **90 days of backfilled history on install** — reports are useful from day
-  one, not after a month of accumulated logs.
-- **22 tracked mod action types**, deduplicated by Reddit's action ID and
-  bucketed in your subreddit's timezone.
+- **Backfilled history on install**: up to 90 days or 10,000 mod log entries,
+  whichever comes first, imported in the background in resumable chunks so
+  reports are useful from day one.
+- **22 tracked mod action types**, deduplicated and bucketed in your
+  subreddit's timezone.
+- **Past months are kept**: when a month ends, its final report is archived
+  to its own wiki page and linked from the main stats page.
 
-All reports publish to subreddit wiki pages or modmail, which means **you
-choose who sees them** — mod-only, approved users, or fully public.
+Report pages are **visible to moderators only by default** and hidden from
+the wiki index, because they list moderator and user names. You can switch
+them to follow your subreddit's wiki permissions in the app settings. Bots
+and admin accounts (AutoModerator, reddit, Anti-Evil Operations, and this
+app) are left off the moderator leaderboard by default; their actions still
+count in the totals. "Most-actioned users" counts enforcement actions only
+(removals, spam removals, bans, mutes, wiki bans).
 
 ## Setup
 
@@ -53,8 +61,8 @@ In your subreddit's app settings, set:
 - **Wiki Page Name** — base path for published reports (default: `mod-stats`)
 - **Timezone** — IANA timezone for date bucketing (default: `America/New_York`)
 
-Hit **Save Changes**. The app immediately schedules a one-shot backfill that
-imports the last 90 days of mod actions in the background.
+Hit **Save Changes**. The history backfill starts on its own about 30
+seconds after the app is installed and runs in the background.
 
 > **Important — wiki compatibility:** mod-stats publishes reports to the 
 > classic Reddit wiki. Subreddits created after August 12, 2025 use Reddit's 
@@ -92,6 +100,10 @@ The main wiki page lives at:
 The dashboard and heatmap live at:
 `/wiki/mod-stats-dashboard` and `/wiki/mod-stats-heatmap`
 
+Finished months are archived at `/wiki/mod-stats/YYYY-MM`.
+
+The menu items below are shown to moderators only.
+
 You can also trigger anything on demand from the **subreddit menu**:
 
 - 📊 **Update Stats Wiki Now** — refresh the monthly stats page
@@ -114,8 +126,8 @@ You can also trigger anything on demand from the **subreddit menu**:
 
 | Feature | Schedule | Output |
 |---|---|---|
-| Monthly stats wiki page | Daily (auto) or manual | Top mods, action breakdown, most-actioned users, daily activity |
-| Weekly digest | Mondays 10:00 UTC (auto) or manual | Modmail PM with top 5 mods, busiest day, action breakdown |
+| Monthly stats wiki page | Every 6 hours (auto) or manual | Top mods, action breakdown, most-actioned users, daily activity |
+| Weekly digest | Mondays 10:00 UTC (auto) or manual | Modmail message covering the previous 7 days: top 5 mods, busiest day, action breakdown |
 | Discord/Slack webhook | Real-time (per action) | Color-coded embed (Discord) or plain text (Slack) |
 | Dashboard | Manual (menu item) | Markdown wiki page with KPI summary and ranked tables |
 | Heatmap | Manual (menu item) | Markdown wiki page with three monthly grids |
@@ -125,9 +137,10 @@ You can also trigger anything on demand from the **subreddit menu**:
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | Wiki Page Name | string | `mod-stats` | Base wiki path for all reports |
-| Top N Moderators | number | `10` | How many mods to rank |
+| Report Visibility | select | Moderators only | Lock report pages to mods, or follow the subreddit's wiki permissions |
+| Top N Moderators | number | `10` | How many mods to rank (1 to 50) |
+| Leaderboard Exclusions | string | `AutoModerator, reddit, Anti-Evil Operations` | Accounts left off the moderator leaderboard |
 | Timezone | select | `America/New_York` | IANA timezone for date bucketing |
-| Recent Actions Count | number | `25` | Recent action display limit |
 | Webhook URL | string | *(blank)* | Discord or Slack webhook endpoint |
 | Webhook Enabled | boolean | `true` | Master on/off |
 | Notify Actions | string | `banuser,unbanuser,...` | Comma-separated, or `all` |
@@ -144,7 +157,7 @@ You can also trigger anything on demand from the **subreddit menu**:
 
 Data stays in Reddit's Devvit Redis, scoped to your subreddit. The only
 outbound traffic is to webhook URLs you explicitly configure. See
-[PRIVACY.md](./PRIVACY.md) for details.
+[privacy.md](./privacy.md) for details.
 
 ## Contributing
 

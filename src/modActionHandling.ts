@@ -1,91 +1,72 @@
-import { TriggerContext } from '@devvit/public-api';
-import { TRACKED_ACTIONS } from './constants.js';
-import {
-  keyLeaderboard,
-  keyActionCounts,
-  keyDailyCounts,
-  keyTargetCounts,
-  keyDedup,
-  incrementMember,
-} from './redisHelper.js';
+import type { TriggerContext } from '@devvit/public-api';
+import type { ModAction } from '@devvit/protos';
+import { DEDUP_TTL_SECONDS, ENFORCEMENT_ACTIONS, TRACKED_SET } from './constants.js';
+import { keyDedup, Tally } from './redisHelper.js';
+import { loadConfig } from './settings.js';
+import { getLocalParts } from './time.js';
 
-async function getLocalParts(context: TriggerContext, date: Date) {
-  const tz = ((await context.settings.get('timezone')) as string) ?? 'UTC';
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour12: false,
-  });
-  const parts = formatter.formatToParts
-    ? formatter.formatToParts(date)
-    : [];
-  const get = (type: string) => parts.find((p: any) => p.type === type)?.value ?? '';
-  return {
-    year: parseInt(get('year')),
-    month: parseInt(get('month')),
-    day: get('day'),
-  };
+export type ModActionResult = 'recorded' | 'untracked' | 'duplicate' | 'ignored';
+
+/**
+ * The ModAction trigger payload carries no action ID, so build one from every
+ * stable property of the action. Millisecond timestamp plus all three target
+ * IDs keeps bulk actions (same mod, same user, same second) distinct, and the
+ * value is identical across Devvit's retries of the same event.
+ */
+export function buildActionId(event: ModAction): string {
+  const at = event.actionedAt ? new Date(event.actionedAt).getTime() : 0;
+  return [
+    (event.action ?? '').toLowerCase(),
+    event.moderator?.name || 'unknown',
+    event.targetUser?.name || '',
+    event.targetPost?.id || '',
+    event.targetComment?.id || '',
+    Number.isFinite(at) ? at : 0,
+  ].join('~');
 }
 
 export async function handleModAction(
-  event: any,
+  event: ModAction,
   context: TriggerContext
-): Promise<void> {
-  const actionType: string = (event.action ?? '').toLowerCase();
-
-  if (!actionType) {
-    console.log('[mod-stats] ModAction trigger fired with no action type');
-    return;
-  }
-
-  if (!TRACKED_ACTIONS.includes(actionType as any)) {
-    console.log(`[mod-stats] Skipping untracked action type: ${actionType}`);
-    return;
-  }
-
-  // event.id can be an empty string (not nullish), so `??` won't fall back.
-  // Build a composite key from stable action properties — NOT Date.now(),
-  // which would change on Devvit retries and defeat dedup.
-  const actionId: string =
-    (event.id && event.id.length > 0)
-      ? event.id
-      : [
-          event.action ?? 'unknown',
-          event.moderator?.name ?? 'unknown',
-          event.targetUser?.name ?? event.targetPost?.id ?? event.targetComment?.id ?? 'none',
-          event.actionedAt ?? '',
-        ].join('~');
+): Promise<ModActionResult> {
+  const actionType = (event.action ?? '').toLowerCase();
+  if (!actionType) return 'ignored';
 
   const { redis } = context;
+  const dedupKey = keyDedup(buildActionId(event));
 
-  const dedupKey = keyDedup(actionId);
-  const seen = await redis.get(dedupKey);
-  if (seen) {
-    console.log(`[mod-stats] Dedup hit, skipping action ${actionId}`);
-    return;
+  // INCR is atomic: exactly one delivery of this event sees 1.
+  const claims = await redis.incrBy(dedupKey, 1);
+  if (claims > 1) {
+    console.log(`[mod-stats] Duplicate delivery skipped: ${actionType}`);
+    return 'duplicate';
   }
-  await redis.set(dedupKey, '1', {
-    expiration: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-  });
 
-  const now = event.actionedAt ? new Date(event.actionedAt) : new Date();
-  const { year, month, day } = await getLocalParts(context, now);
+  try {
+    await redis.expire(dedupKey, DEDUP_TTL_SECONDS);
+    if (!TRACKED_SET.has(actionType)) return 'untracked';
 
-  const moderator: string =
-    event.moderator?.name ?? event.moderatorName ?? 'unknown';
-  const target: string =
-    event.targetUser?.name ?? event.targetUserName ?? '';
+    const config = await loadConfig(context);
+    const when = event.actionedAt ? new Date(event.actionedAt) : new Date();
 
-  console.log(`[mod-stats] Recording action: ${actionType} by u/${moderator} → ${year}-${month}-${day}`);
-
-  await Promise.all([
-    incrementMember(redis, keyLeaderboard(year, month), moderator),
-    incrementMember(redis, keyActionCounts(year, month), actionType),
-    incrementMember(redis, keyDailyCounts(year, month), day),
-    target
-      ? incrementMember(redis, keyTargetCounts(year, month), target)
-      : Promise.resolve(),
-  ]);
+    const tally = new Tally();
+    tally.addAction({
+      actionType,
+      moderator: event.moderator?.name || 'unknown',
+      target: event.targetUser?.name || '',
+      local: getLocalParts(when, config.tz),
+      excludedMods: config.excludedMods,
+      countsTarget: ENFORCEMENT_ACTIONS.has(actionType),
+    });
+    await tally.commit(redis, dedupKey);
+    return 'recorded';
+  } catch (e) {
+    // Nothing was counted. Release the claim so Devvit's retry can record it.
+    try {
+      await redis.del(dedupKey);
+    } catch {
+      /* best effort */
+    }
+    throw e;
+  }
 }

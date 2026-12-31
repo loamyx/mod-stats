@@ -1,5 +1,7 @@
-import { TriggerContext, ZMember } from '@devvit/public-api';
-import { keyDailyCounts, getTopMembers } from './redisHelper.js';
+import type { TriggerContext } from '@devvit/public-api';
+import { keyDailyCounts, getAllMembers } from './redisHelper.js';
+import { loadConfig } from './settings.js';
+import { getLocalParts, isoWeekNumber, shiftMonth } from './time.js';
 
 const EMOJI_LEVELS = [
   { threshold: 0, emoji: '⬛' },   // 0 actions (in-month, no activity)
@@ -17,17 +19,6 @@ function emojiFor(count: number): string {
   return EMOJI_LEVELS[0].emoji;
 }
 
-function getYearMonth(date: Date, tz: string): { year: number; month: number } {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-  });
-  const parts = formatter.formatToParts ? formatter.formatToParts(date) : [];
-  const get = (type: string) => parts.find((p: any) => p.type === type)?.value ?? '';
-  return { year: parseInt(get('year')), month: parseInt(get('month')) };
-}
-
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -37,7 +28,7 @@ const MONTH_NAMES = [
  * Render one calendar month as a markdown table with weeks as rows
  * (Mon–Sun across the top, week labels W## down the left).
  */
-function renderMonthGrid(
+export function renderMonthGrid(
   year: number,
   month: number,
   dayScores: Map<string, number>
@@ -64,15 +55,17 @@ function renderMonthGrid(
     rows.push(cur);
   }
 
-  const startWeek = isoWeekNumber(firstOfMonth);
-
   const lines: string[] = [];
   lines.push(`### ${MONTH_NAMES[month - 1]} ${year}`);
   lines.push('');
   lines.push('| Week | Mon | Tue | Wed | Thu | Fri | Sat | Sun |');
   lines.push('|---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|');
-  rows.forEach((row, idx) => {
-    const weekLabel = `W${startWeek + idx}`;
+  rows.forEach((row) => {
+    // Label each row by the ISO week of a day that is actually in it, so
+    // January rows that belong to the previous year's week 52/53 (and the
+    // week 1 that follows) come out right.
+    const firstDay = row.find((c) => c.day !== null)?.day ?? 1;
+    const weekLabel = `W${isoWeekNumber(new Date(Date.UTC(year, month - 1, firstDay)))}`;
     const cells = row
       .map(c => (c.day === null ? EMPTY_CELL : emojiFor(c.score)))
       .join(' | ');
@@ -82,17 +75,6 @@ function renderMonthGrid(
   return lines.join('\n');
 }
 
-function isoWeekNumber(date: Date): number {
-  const tmp = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  const dayNum = (tmp.getUTCDay() + 6) % 7;
-  tmp.setUTCDate(tmp.getUTCDate() - dayNum + 3);
-  const firstThursday = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 4));
-  const weekDiff = Math.round(
-    ((tmp.getTime() - firstThursday.getTime()) / 86400000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7
-  );
-  return 1 + weekDiff;
-}
-
 /**
  * Generate an activity heatmap as three stacked monthly grids
  * (current month and the two previous months).
@@ -100,29 +82,17 @@ function isoWeekNumber(date: Date): number {
 export async function generateHeatmapMarkdown(
   context: TriggerContext
 ): Promise<string> {
-  const { redis, settings } = context;
-  const tz = ((await settings.get('timezone')) as string) ?? 'UTC';
-const now = new Date();
+  const { redis } = context;
+  const { tz } = await loadConfig(context);
 
-  // Figure out which 3 months we need (current + previous 2 in the user's tz).
-  // Resolve "current" year/month in the configured timezone FIRST, then do
-  // plain integer arithmetic. Doing setMonth() in UTC and only converting at
-  // the end shifts months backward when UTC has rolled over but the user's
-  // timezone hasn't (e.g. 8pm Eastern is past UTC midnight).
-  const current = getYearMonth(now, tz);
-  const months: { year: number; month: number }[] = [];
-  for (let offset = 2; offset >= 0; offset--) {
-    // month is 1..12 here; convert to 0..11 for arithmetic, then back.
-    const m0 = current.month - 1 - offset;
-    const year = current.year + Math.floor(m0 / 12);
-    const month = ((m0 % 12) + 12) % 12 + 1;
-    months.push({ year, month });
-  }
+  // Current month in the configured timezone, plus the two before it.
+  const current = getLocalParts(new Date(), tz);
+  const months = [2, 1, 0].map((back) => shiftMonth(current.year, current.month, -back));
 
   // Fetch each month's daily counts once
   const dayScores: Map<string, number> = new Map();
   for (const { year, month } of months) {
-    const members = await getTopMembers(redis, keyDailyCounts(year, month), 31);
+    const members = await getAllMembers(redis, keyDailyCounts(year, month));
     for (const m of members) {
       const dateKey = `${year}-${String(month).padStart(2, '0')}-${m.member.padStart(2, '0')}`;
       dayScores.set(dateKey, m.score);
@@ -149,7 +119,7 @@ const now = new Date();
   const parts: string[] = [
     '# 🔥 Mod Activity Heatmap',
     '',
-    `*Last 3 months — ${tz} timezone*`,
+    `*Last 3 months, ${tz} timezone*`,
     '',
     `**${totalActions}** total actions · **${activeDays}** active days · **${avg}** avg actions per active day`,
     '',

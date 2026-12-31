@@ -1,6 +1,6 @@
 # Privacy Policy for mod-stats
 
-*Last updated: May 24, 2026*
+*Last updated: December 31, 2026*
 
 mod-stats is a Devvit app that runs entirely on Reddit's Developer Platform.
 This policy describes what data the app accesses, where it's stored, and what
@@ -16,7 +16,9 @@ subreddit. For each moderator action it records:
 - The timestamp of the action
 - Where applicable, the username of the target (the user whose content was
   acted on)
-- Reddit's internal action ID, used solely for deduplication
+- The ID of the post or comment acted on, where applicable. It is combined
+  with the fields above into a short-lived deduplication key and is not
+  used in any report
 
 mod-stats does **not** access: post or comment content, private messages,
 modmail content, user account details beyond usernames, IP addresses, or any
@@ -36,7 +38,7 @@ If a moderator configures a Discord or Slack webhook URL in the app's
 settings, mod-stats will send a short message to that URL each time a
 moderation action occurs in the subreddit. The message contains the same
 fields listed above (action type, moderator name, target name where
-applicable, timestamp, and a link to the action).
+applicable, timestamp, and the subreddit name).
 
 This is the only circumstance under which any data leaves Reddit's
 infrastructure, and it only happens when a moderator has explicitly
@@ -48,15 +50,18 @@ all outbound traffic.
 Moderation statistics are retained in Redis for the lifetime of the app's
 installation in a subreddit. If the app is uninstalled, the associated data
 is removed according to Reddit's Devvit platform retention policies.
-Deduplication keys (Reddit action IDs) are retained for 7 days.
+Per-day breakdowns used by the weekly digest expire after 100 days.
+Deduplication keys are retained for 7 days.
 
 ## Who can see the data
 
-By default, generated reports (dashboards, heatmaps, weekly digests) are
-published to subreddit wiki pages and modmail. The visibility of those wiki
-pages is controlled by the subreddit's own wiki permission settings —
-moderators can choose to make reports mod-only, approved-users-only, or
-fully public.
+Generated reports (stats pages, dashboards, heatmaps) are published to
+subreddit wiki pages, and weekly digests are sent to modmail. By default
+each report wiki page is restricted to moderators and hidden from the wiki
+index. Moderators can change the app's visibility setting so that report
+pages follow the subreddit's own wiki permissions instead, which may make
+them visible to approved users or the public. The app's menu actions are
+available to moderators only.
 
 ## Third parties
 
